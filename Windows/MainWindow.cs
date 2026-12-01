@@ -34,6 +34,13 @@ internal sealed class MainWindow : Form
         BackColor = Rail, ForeColor = Ink, AccessibleName = "视频链接" };
     private readonly Label linkStatus = CreateLabel(""), serviceStatus = CreateLabel("");
     private readonly Button go = CreateButton("下载视频"), reveal = CreateButton("在文件夹中显示");
+    private readonly ComboBox quality = new() { DropDownStyle = ComboBoxStyle.DropDownList,
+        AccessibleName = "画质", BackColor = Rail, ForeColor = Ink };
+    private sealed record QualityChoice(string Label, DownloadQuality Value)
+    {
+        public override string ToString() => Label;
+    }
+
     private readonly ComboBox login = new() { DropDownStyle = ComboBoxStyle.DropDownList,
         AccessibleName = "登录方式", BackColor = Rail, ForeColor = Ink };
     private sealed record LoginChoice(string Label, string? Browser = null, bool FromFile = false)
@@ -80,7 +87,7 @@ internal sealed class MainWindow : Form
     {
         Text = "视频下载器"; Font = new Font("Microsoft YaHei UI", 10);
         AutoScaleMode = AutoScaleMode.Dpi; BackColor = Surface; ForeColor = Ink;
-        ClientSize = new Size(748, 470); MinimumSize = new Size(710, 505);
+        ClientSize = new Size(748, 507); MinimumSize = new Size(710, 542);
         StartPosition = FormStartPosition.CenterScreen;
         prefs = new Preferences(DefaultDownloads());
         if (File.Exists(SettingsPath)) {
@@ -95,6 +102,11 @@ internal sealed class MainWindow : Form
         var mark = new PictureBox { Image = new Bitmap(logo), SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "PingCode AI" };
         Put(rail, mark, 15, 29, 124, 31);
         Put(rail, navLinks, 12, 89, 132, 36); Put(rail, navWeChat, 12, 130, 132, 36);
+        var credits = CreateButton("开源致谢");
+        credits.BackColor = Rail; credits.ForeColor = Muted;
+        Put(rail, credits, 12, rail.ClientSize.Height - 50, 132, 36);
+        credits.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+        credits.Click += (_, _) => { using var form = new CreditsForm(); form.ShowDialog(this); };
         navLinks.Click += (_, _) => SelectPage(false); navWeChat.Click += (_, _) => SelectPage(true);
         BuildLinks(); BuildWeChat(); UpdateFolder(); SelectPage(false);
         serviceTimer.Tick += (_, _) => {
@@ -183,8 +195,14 @@ internal sealed class MainWindow : Form
         Heading(links, "链接下载", "粘贴作品链接或分享文字，保存为 MP4。");
         Put(links, CreateLabel("视频链接"), 26, 109, 200, 24);
         Put(links, source, 26, 138, 485, 33, true); FolderRow(links, 184);
-        Put(links, CreateLabel("登录方式"), 26, 228, 84, 26);
-        Put(links, login, 114, 224, 397, 31, true);
+        Put(links, CreateLabel("画质"), 26, 228, 84, 26);
+        Put(links, quality, 114, 224, 397, 31, true);
+        quality.Items.Add(new QualityChoice("最高可用", DownloadQuality.Highest));
+        quality.Items.Add(new QualityChoice("1080p", DownloadQuality.P1080));
+        quality.Items.Add(new QualityChoice("720p", DownloadQuality.P720));
+        quality.SelectedIndex = 0;
+        Put(links, CreateLabel("登录方式"), 26, 265, 84, 26);
+        Put(links, login, 114, 261, 397, 31, true);
         login.Items.Add(automatic);
         login.Items.Add(new LoginChoice("无需登录"));
         var defaultId = DefaultBrowser();
@@ -194,16 +212,16 @@ internal sealed class MainWindow : Form
         }
         login.Items.Add(new LoginChoice("选择本站 cookies.txt…", FromFile: true));
         login.SelectedIndex = 0;
-        Put(links, go, 26, 273, 485, 36, true);
+        Put(links, go, 26, 310, 485, 36, true);
         go.BackColor = Orange; go.ForeColor = Rail; go.Enabled = false;
         source.TextChanged += (_, _) => go.Enabled = !busy && !string.IsNullOrWhiteSpace(source.Text);
         go.Click += async (_, _) => await Download();
         var platforms = CreateButton("查看支持平台"); platforms.ForeColor = Orange;
-        Put(links, CreateLabel("由 yt-dlp 解析"), 26, 328, 111, 28);
-        Put(links, platforms, 136, 323, 115, 30);
+        Put(links, CreateLabel("由 yt-dlp 解析"), 26, 365, 111, 28);
+        Put(links, platforms, 136, 360, 115, 30);
         platforms.Click += (_, _) => { using var form = new PlatformsForm(); form.ShowDialog(this); };
-        Put(links, linkStatus, 26, 365, 485, 50, true);
-        Put(links, reveal, 26, 421, 142, 30); reveal.Visible = false;
+        Put(links, linkStatus, 26, 402, 485, 50, true);
+        Put(links, reveal, 26, 458, 142, 30); reveal.Visible = false;
         reveal.Click += (_, _) => {
             if (latest == null) return;
             var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
@@ -221,6 +239,7 @@ internal sealed class MainWindow : Form
     {
         if (busy) return;
         var choice = (LoginChoice)login.SelectedItem!;
+        var selectedQuality = ((QualityChoice)quality.SelectedItem!).Value;
         string? cookieFile = null;
         if (choice.FromFile) {
             using var picker = new OpenFileDialog { Title = "选择自己为此网站导出的 Netscape 格式 cookies.txt",
@@ -229,20 +248,22 @@ internal sealed class MainWindow : Form
             cookieFile = picker.FileName;
         }
         bool chooseLogin = false;
-        busy = true; go.Enabled = source.Enabled = login.Enabled = false; reveal.Visible = false;
+        busy = true; go.Enabled = source.Enabled = login.Enabled = quality.Enabled = false; reveal.Visible = false;
         try {
             CheckFolder(); linkStatus.Text = "正在下载并检查播放格式…";
             latest = choice == automatic
                 ? await DownloadEngine.DownloadAutomatic(source.Text, prefs.Folder, CancellationToken.None,
-                    DefaultBrowser, id => linkStatus.Text = $"网站要求登录，正在使用 {browsers.First(b => b.Id == id).Name} 重试…")
-                : await DownloadEngine.Download(source.Text, prefs.Folder, CancellationToken.None, choice.Browser, cookieFile);
+                    DefaultBrowser, id => linkStatus.Text = $"网站要求登录，正在使用 {browsers.First(b => b.Id == id).Name} 重试…",
+                    quality: selectedQuality)
+                : await DownloadEngine.Download(source.Text, prefs.Folder, CancellationToken.None, choice.Browser, cookieFile,
+                    quality: selectedQuality);
             linkStatus.Text = "已保存：" + Path.GetFileName(latest); reveal.Visible = true;
         } catch (LoginRequiredException ex) {
             linkStatus.Text = ex.Message;
             chooseLogin = true;
         } catch (Exception ex) { linkStatus.Text = ex.Message; }
         finally {
-            busy = false; source.Enabled = login.Enabled = true; go.Enabled = !string.IsNullOrWhiteSpace(source.Text);
+            busy = false; source.Enabled = login.Enabled = quality.Enabled = true; go.Enabled = !string.IsNullOrWhiteSpace(source.Text);
             if (chooseLogin && links.Visible) { login.Focus(); login.DroppedDown = true; }
         }
     }

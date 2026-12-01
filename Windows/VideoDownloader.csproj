@@ -9,7 +9,7 @@
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <AssemblyName>VideoDownloader</AssemblyName>
-    <Version>1.4.3</Version>
+    <Version>1.4.4</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <DebugType>none</DebugType>
@@ -17,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../Resources/PingCodeAI.png" LogicalName="PingCodeAI.png" />
+    <EmbeddedResource Include="../Resources/credits.json" LogicalName="credits.json" />
     <EmbeddedResource Include="../Resources/platforms.tsv" LogicalName="platforms.tsv" />
   </ItemGroup>
 </Project>

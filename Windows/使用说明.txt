@@ -1,4 +1,4 @@
-视频下载器 1.4.3 · Windows 10/11 x64 便携版
+视频下载器 1.4.4 · Windows 10/11 x64 便携版
 
 完整解压 ZIP，然后双击 VideoDownloader.exe。请将主程序与 tools 文件夹放在一起。
 包内已附 .NET 运行时、yt-dlp、FFmpeg、ffprobe、Deno 和微信视频号组件。
