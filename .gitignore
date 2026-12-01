@@ -1,0 +1,7 @@
+.DS_Store
+._*
+/build/
+/Windows/bin/
+/Windows/obj/
+__pycache__/
+*.pyc

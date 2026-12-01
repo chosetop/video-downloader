@@ -1,0 +1,25 @@
+Windows x64 便携版随附组件
+
+yt-dlp 2026.11.23
+本包使用上游发布的 PyInstaller Windows 可执行文件。上游说明该组合发行物采用 GPLv3+。源码本身的许可和依赖声明见 yt-dlp 子目录，GPLv3 全文见 ffmpeg/LICENSE.txt。
+发布文件与对应源码：https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23
+构建配置：https://github.com/yt-dlp/yt-dlp/tree/2026.11.23/.github/workflows
+
+FFmpeg 和 ffprobe 9.1（Gyan essentials，GPLv3）
+许可证、编译选项及实际源码提交见 ffmpeg 子目录。
+构建发布：https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip
+对应 FFmpeg 源码：https://github.com/FFmpeg/FFmpeg/commit/74e4393595
+
+Deno 2.9.8
+为 yt-dlp 提供 JavaScript 运行环境。许可见 deno 子目录。
+发布文件与源码：https://github.com/denoland/deno/releases/tag/v2.9.8
+
+微信视频号组件 wx_channels_download v261106
+使用原始 Windows x86_64 发行文件。上游采用 MIT 附 Commons Clause；若提供收费产品或服务，其价值全部或实质上来自该组件，须向原作者取得单独许可。完整条款见 wechat/LICENSE.txt。
+发布文件与源码：https://github.com/ltaoo/wx_channels_download/releases/tag/v261106
+
+.NET 8 Windows Desktop 运行时
+随主程序自包含发布；运行时许可证和第三方声明在 microsoft.* 子目录中。
+源码：https://github.com/dotnet/runtime 和 https://github.com/dotnet/winforms
+
+发布资产的来源与 SHA-256 见 upstream-sha256.txt。

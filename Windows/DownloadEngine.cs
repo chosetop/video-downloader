@@ -1,0 +1,175 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace PingCodeDownloader;
+
+internal sealed class LoginRequiredException(string message) : IOException(message);
+
+internal static class DownloadEngine
+{
+    public static string Tool(string name)
+    {
+        var file = OperatingSystem.IsWindows() ? name + ".exe" : name;
+        var folders = new[] { Path.Combine(AppContext.BaseDirectory, "tools"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                         "Microsoft", "WinGet", "Links") };
+        foreach (var folder in folders.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)))
+        {
+            if (!Path.IsPathFullyQualified(folder.Trim('"'))) continue;
+            var candidate = Path.Combine(folder.Trim('"'), file);
+            if (File.Exists(candidate)) return candidate;
+        }
+        throw new FileNotFoundException($"找不到 {name}。请将便携包完整解压后，从解压目录打开应用。");
+    }
+
+    internal static Uri ParseLink(string text)
+    {
+        text = text.Replace(@"\://", "://");
+        var candidate = Regex.Match(text, """https?://[^\s<>"“”‘’，。；！、（）【】《》「」]+""", RegexOptions.IgnoreCase).Value.TrimEnd('.', ',', ';', '!');
+        foreach (var (open, close) in new[] { ('(', ')'), ('[', ']'), ('{', '}') })
+            while (candidate.EndsWith(close) && candidate.Count(c => c == close) > candidate.Count(c => c == open))
+                candidate = candidate[..^1];
+        if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != "https" && uri.Scheme != "http") || uri.Host.Length == 0 || uri.UserInfo.Length != 0)
+            throw new ArgumentException("未找到有效的视频链接，请粘贴网址或包含网址的分享文字。");
+        return uri;
+    }
+
+    private static async Task<string> Run(string exe, IEnumerable<string> args, CancellationToken token)
+    {
+        var start = new ProcessStartInfo(exe) {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, CreateNoWindow = true
+        };
+        start.Environment["PATH"] = Path.Combine(AppContext.BaseDirectory, "tools") + Path.PathSeparator + start.Environment["PATH"];
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        using var child = Process.Start(start) ?? throw new IOException("无法启动 " + Path.GetFileName(exe));
+        var output = child.StandardOutput.ReadToEndAsync();
+        var errors = child.StandardError.ReadToEndAsync();
+        using var registration = token.Register(() => {
+            try { if (!child.HasExited) child.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { /* Already exited. */ }
+        });
+        await child.WaitForExitAsync().ConfigureAwait(false);
+        var stdout = await output.ConfigureAwait(false);
+        var stderr = await errors.ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (child.ExitCode != 0) {
+            var lines = stderr.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var error = lines.LastOrDefault(line => line.StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase));
+            throw new IOException(error ?? lines.LastOrDefault() ?? $"{Path.GetFileName(exe)} 退出，代码 {child.ExitCode}。");
+        }
+        return stdout;
+    }
+
+    public static async Task<string[]> Platforms(CancellationToken token)
+    {
+        var output = await Run(Tool("yt-dlp"), new[] { "--ignore-config", "--no-plugin-dirs",
+            "--encoding", "utf-8", "--no-color", "--list-extractors" }, token);
+        return output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Where(n => n != "generic" && !n.Contains("(CURRENTLY BROKEN)")).Distinct().ToArray();
+    }
+
+    public static async Task<string> DownloadAutomatic(string text, string folder, CancellationToken token,
+        Func<string?> defaultBrowser, Action<string> onRetry)
+    {
+        try {
+            return await Download(text, folder, token);
+        } catch (LoginRequiredException) {
+            token.ThrowIfCancellationRequested();
+            var browser = defaultBrowser();
+            if (browser == null)
+                throw new LoginRequiredException("网站要求登录，无法识别或使用系统默认浏览器。请选择已登录的浏览器或本站 cookies.txt 后重试。");
+            onRetry(browser);
+            return await Download(text, folder, token, browser);
+        }
+    }
+
+    private static bool RequiresLogin(string detail)
+    {
+        // URLs in errors may themselves contain words like "login" or "cookies".
+        var message = Regex.Replace(detail, @"https?://\S+", "", RegexOptions.IgnoreCase);
+        return new[] { "sign in", "log in", "login required", "login is required", "requires login",
+            "login to", "logged in", "authentication required", "requires authentication", "for the authentication",
+            "http error 401", "fresh cookies", "--cookies", "需要登录", "请先登录" }.Any(
+                hint => message.Contains(hint, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static async Task<string> Download(string text, string folder, CancellationToken token,
+        string? browser = null, string? cookieFile = null)
+    {
+        var link = ParseLink(text);
+        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("保存位置不可用，请重新选择文件夹。");
+        var ytdlp = Tool("yt-dlp");
+        var ffmpeg = Tool("ffmpeg");
+        var ffprobe = Tool("ffprobe");
+        var stage = Directory.CreateDirectory(Path.Combine(folder, ".video-download-" + Guid.NewGuid().ToString("N"))).FullName;
+        string? cookieCopy = null;
+        try
+        {
+            var manifest = Path.Combine(stage, "result.jsonl");
+            var argsDownload = new List<string> { "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--playlist-items", "1", "--no-progress",
+                "--quiet", "--no-color", "--no-simulate", "--encoding", "utf-8", "--socket-timeout", "20", "--ffmpeg-location", ffmpeg,
+                "-S", "vcodec:h264,acodec:aac", "--windows-filenames", "-P", stage, "-o", "%(title).100B [%(id).32B].%(ext)s",
+                "--print-to-file", "after_move:%(filepath)j", manifest };
+            if (cookieFile != null) {
+                // yt-dlp writes its cookie jar back on exit. Keep the selected file intact.
+                cookieCopy = Path.GetTempFileName();
+                File.Copy(cookieFile, cookieCopy, true);
+                argsDownload.AddRange(new[] { "--cookies", cookieCopy });
+            } else if (browser != null) {
+                argsDownload.AddRange(new[] { "--cookies-from-browser", browser });
+            }
+            argsDownload.AddRange(new[] { "--", link.AbsoluteUri });
+            try {
+                await Run(ytdlp, argsDownload, token);
+            } catch (IOException ex) {
+                var detail = ex.Message.ToLowerInvariant();
+                if (browser != null && new[] { "cookie", "dpapi", "decrypt", "keyring" }.Any(detail.Contains))
+                    throw new LoginRequiredException("无法使用该浏览器的登录状态。请选择已登录的浏览器或本站 cookies.txt 后重试。");
+                if (RequiresLogin(detail))
+                    throw new LoginRequiredException(cookieFile != null ? "请确认所选文件为本站有效的 Netscape 格式 cookies.txt，并用有权播放视频的账号重试。"
+                        : "此网站要求登录或验证。请先在浏览器中播放视频，再选择相应的登录方式重试。");
+                throw;
+            }
+            var input = Path.GetFullPath(JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(manifest, token))
+                ?? throw new IOException("未找到下载结果。"));
+            if (!string.Equals(Path.GetDirectoryName(input), stage, StringComparison.OrdinalIgnoreCase) || !File.Exists(input))
+                throw new IOException("下载结果路径无效。");
+            using var data = JsonDocument.Parse(await Run(ffprobe, new[] { "-v", "error", "-show_entries",
+                "stream=codec_type,codec_name,pix_fmt", "-of", "json", input }, token));
+            var streams = data.RootElement.GetProperty("streams").EnumerateArray().ToArray();
+            var video = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "video");
+            if (video.ValueKind == JsonValueKind.Undefined) throw new IOException("这条作品只有音频。");
+            var audio = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "audio");
+            var copyVideo = video.GetProperty("codec_name").GetString() == "h264" &&
+                video.TryGetProperty("pix_fmt", out var pix) && pix.GetString() == "yuv420p";
+            var copyAudio = audio.ValueKind == JsonValueKind.Undefined || audio.GetProperty("codec_name").GetString() == "aac";
+            var result = input;
+            if (!copyVideo || !copyAudio || !Path.GetExtension(input).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                result = Path.Combine(stage, Guid.NewGuid() + ".mp4");
+                var args = new List<string> { "-v", "error", "-nostdin", "-xerror", "-i", input, "-map", "0:v:0", "-map", "0:a:0?" };
+                args.AddRange(copyVideo ? new[] { "-c:v", "copy" } : new[] { "-c:v", "libx264", "-preset", "veryfast",
+                    "-crf", "18", "-pix_fmt", "yuv420p", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2" });
+                args.AddRange(copyAudio ? new[] { "-c:a", "copy" } : new[] { "-c:a", "aac", "-b:a", "192k" });
+                args.AddRange(new[] { "-movflags", "+faststart", result });
+                await Run(ffmpeg, args, token);
+            }
+            var stem = Path.GetFileNameWithoutExtension(input);
+            for (var n = 1; ; n++)
+            {
+                var dest = Path.Combine(folder, n == 1 ? stem + ".mp4" : $"{stem} ({n}).mp4");
+                try { File.Move(result, dest); return dest; }
+                catch (IOException) when (File.Exists(dest)) { }
+            }
+        }
+        finally
+        {
+            try { if (cookieCopy != null) File.Delete(cookieCopy); }
+            finally { Directory.Delete(stage, true); }
+        }
+    }
+}
