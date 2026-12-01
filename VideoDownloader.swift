@@ -6,12 +6,38 @@ private struct DownloadFailure: LocalizedError {
     var errorDescription: String? { message }
 }
 
+enum DownloadQuality: String, CaseIterable, Sendable {
+    case highest = "最高可用"
+    case p1080 = "1080p"
+    case p720 = "720p"
+
+    var resolution: Int? {
+        switch self {
+        case .highest: return nil
+        case .p1080: return 1080
+        case .p720: return 720
+        }
+    }
+
+    var format: String {
+        guard let resolution else { return "bv*+ba/bv*/b" }
+        // Match the short edge. If a site omits dimensions, confirm the size with ffprobe.
+        let video = "(bv*[height=\(resolution)][width>=?\(resolution)]/bv*[width=\(resolution)][height>=?\(resolution)]/"
+            + "bv*[height<=?0][width>=?\(resolution)]/bv*[width<=?0][height>=?\(resolution)])"
+        return "\(video)+ba/\(video)"
+    }
+
+    var unavailableMessage: String { "此视频没有可用的 \(rawValue) 画质，请选「最高可用」或其他画质。" }
+}
+
 enum Downloader {
     private struct Media: Decodable {
         struct Stream: Decodable {
             let codec_type: String
             let codec_name: String?
             let pix_fmt: String?
+            let width: Int?
+            let height: Int?
         }
 
         let streams: [Stream]
@@ -43,7 +69,8 @@ enum Downloader {
         return url
     }
 
-    static func download(_ url: URL, to directory: URL, cookies: BrowserCookies = .none) throws -> URL {
+    static func download(_ url: URL, to directory: URL, cookies: BrowserCookies = .none,
+                         quality: DownloadQuality = .highest) throws -> URL {
         let files = FileManager.default
         let ytDlp = try tool("yt-dlp")
         let ffmpeg = try tool("ffmpeg")
@@ -65,7 +92,9 @@ enum Downloader {
                 "--ignore-config", "--no-playlist", "--playlist-items", "1",
                 "--no-simulate", "--no-progress", "--no-color", "--no-mtime",
                 "--socket-timeout", "20", "--ffmpeg-location", ffmpeg.path,
-                "-t", "mp4", "-P", staging.path,
+                "--format", quality.format, "--format-sort-force",
+                "--format-sort", "res,quality,lang,fps,hdr:12,vcodec:h264,acodec:aac",
+                "-P", staging.path,
                 "-o", "%(title).140B [%(id).40B].%(ext)s",
                 "--print-to-file", "after_move:%(filepath)j", manifest.path,
             ] + cookieArguments + ["--plugin-dirs", plugins.path, "--", url.absoluteString])
@@ -73,6 +102,9 @@ enum Downloader {
             throw DownloadFailure(message: cookies == .none
                 ? "抖音拒绝了请求。请在系统默认浏览器中打开并播放这条视频后重试。"
                 : "抖音仍拒绝了请求。请在系统默认浏览器中打开并播放这条视频、完成网页验证后重试；若仍失败，可能是 yt-dlp 的抖音解析兼容问题。")
+        } catch let error as DownloadFailure where quality.resolution != nil &&
+            error.message.contains("Requested format is not available") {
+            throw DownloadFailure(message: quality.unavailableMessage)
         }
 
         guard let manifestText = try? String(contentsOf: manifest, encoding: .utf8),
@@ -86,12 +118,15 @@ enum Downloader {
         }
 
         let metadata = try run(ffprobe, [
-            "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt",
+            "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,width,height",
             "-of", "json", input.path,
         ])
         let media = try JSONDecoder().decode(Media.self, from: metadata)
         guard let video = media.streams.first(where: { $0.codec_type == "video" }) else {
             throw DownloadFailure(message: "这个链接只提供了音频，找不到视频画面。")
+        }
+        if let resolution = quality.resolution, min(video.width ?? 0, video.height ?? 0) != resolution {
+            throw DownloadFailure(message: quality.unavailableMessage)
         }
         let audio = media.streams.first { $0.codec_type == "audio" }
         let compatibleVideo = video.codec_name == "h264" && video.pix_fmt == "yuv420p"
@@ -173,6 +208,7 @@ enum Downloader {
 @MainActor
 final class LinkDownload: ObservableObject {
     @Published var link = ""
+    @Published var quality = DownloadQuality.highest
     @Published var downloading = false
     @Published var savedFile: URL?
     @Published var failure: String?
@@ -186,11 +222,12 @@ final class LinkDownload: ObservableObject {
         }
         failure = nil
         downloading = true
+        let selectedQuality = quality
         Task {
             defer { downloading = false }
             do {
                 savedFile = try await Task.detached(priority: .userInitiated) {
-                    try Downloader.download(url, to: directory, cookies: .systemDefault)
+                    try Downloader.download(url, to: directory, cookies: .systemDefault, quality: selectedQuality)
                 }.value
             } catch {
                 failure = error.localizedDescription
@@ -206,6 +243,7 @@ private struct VideoDownloaderApp: App {
         Window("视频下载器", id: "downloader") {
             DownloaderWindow(service: delegate.weChat)
         }
+        .defaultSize(width: 710, height: 445)
         .windowResizability(.contentSize)
     }
 }
@@ -222,13 +260,17 @@ struct Launcher {
             print(url.absoluteString)
             return
         }
-        if args.count == 4, ["--verify-download", "--verify-browser-download"].contains(args[1]) {
+        if (4...5).contains(args.count), ["--verify-download", "--verify-browser-download"].contains(args[1]) {
             do {
                 guard let url = Downloader.webURL(args[2]) else {
                     throw DownloadFailure(message: "无效的视频链接。")
                 }
+                guard let quality = args.count == 5 ? DownloadQuality(rawValue: args[4]) : .highest else {
+                    throw DownloadFailure(message: "无效的画质选项。")
+                }
                 print(try Downloader.download(url, to: URL(fileURLWithPath: args[3]),
-                                              cookies: args[1] == "--verify-browser-download" ? .systemDefault : .none).path)
+                                              cookies: args[1] == "--verify-browser-download" ? .systemDefault : .none,
+                                              quality: quality).path)
             } catch {
                 FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
                 exit(1)

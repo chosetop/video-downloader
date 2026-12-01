@@ -22,7 +22,7 @@ mkdir -p "$app/Contents/Resources/egolite-plugins/egolite/yt_dlp_plugins/extract
 mkdir -p "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extractor"
 /usr/bin/install -m 644 download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py \
   "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py"
-/usr/bin/install -m 644 Resources/PingCodeAI.png "$app/Contents/Resources/PingCodeAI.png"
+/usr/bin/install -m 644 Resources/PingCodeAI.png Resources/PingCodeAI-Light.png "$app/Contents/Resources/"
 /usr/bin/install -m 644 Resources/platforms.tsv "$app/Contents/Resources/platforms.tsv"
 rm -f "$app/Contents/Resources/credits.json"
 if [[ ${1:-} == --universal ]]; then
@@ -45,8 +45,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>视频下载器</string>
     <key>CFBundleDisplayName</key><string>视频下载器</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.4.5</string>
-    <key>CFBundleVersion</key><string>12</string>
+    <key>CFBundleShortVersionString</key><string>1.5.0</string>
+    <key>CFBundleVersion</key><string>13</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSDownloadsFolderUsageDescription</key><string>将视频保存到「下载」文件夹。</string>
     <key>NSHighResolutionCapable</key><true/>

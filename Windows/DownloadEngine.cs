@@ -7,6 +7,8 @@ namespace PingCodeDownloader;
 
 internal sealed class LoginRequiredException(string message) : IOException(message);
 
+internal enum DownloadQuality { Highest, P1080 = 1080, P720 = 720 }
+
 internal static class DownloadEngine
 {
     public static string Tool(string name)
@@ -73,17 +75,17 @@ internal static class DownloadEngine
     }
 
     public static async Task<string> DownloadAutomatic(string text, string folder, CancellationToken token,
-        Func<string?> defaultBrowser, Action<string> onRetry)
+        Func<string?> defaultBrowser, Action<string> onRetry, DownloadQuality quality = DownloadQuality.Highest)
     {
         try {
-            return await Download(text, folder, token);
+            return await Download(text, folder, token, quality: quality);
         } catch (LoginRequiredException) {
             token.ThrowIfCancellationRequested();
             var browser = defaultBrowser();
             if (browser == null)
                 throw new LoginRequiredException("网站要求登录，无法识别或使用系统默认浏览器。请选择已登录的浏览器或本站 cookies.txt 后重试。");
             onRetry(browser);
-            return await Download(text, folder, token, browser);
+            return await Download(text, folder, token, browser, quality: quality);
         }
     }
 
@@ -97,8 +99,21 @@ internal static class DownloadEngine
                 hint => message.Contains(hint, StringComparison.OrdinalIgnoreCase));
     }
 
+    private static string Format(DownloadQuality quality)
+    {
+        if (quality == DownloadQuality.Highest) return "bv*+ba/bv*/b";
+        var resolution = (int)quality;
+        // Match the short edge. If a site omits dimensions, confirm the size with ffprobe.
+        var video = $"(bv*[height={resolution}][width>=?{resolution}]/bv*[width={resolution}][height>=?{resolution}]/"
+            + $"bv*[height<=?0][width>=?{resolution}]/bv*[width<=?0][height>=?{resolution}])";
+        return $"{video}+ba/{video}";
+    }
+
+    private static IOException UnavailableQuality(DownloadQuality quality) =>
+        new($"此视频没有可用的 {(int)quality}p 画质，请选「最高可用」或其他画质。");
+
     public static async Task<string> Download(string text, string folder, CancellationToken token,
-        string? browser = null, string? cookieFile = null)
+        string? browser = null, string? cookieFile = null, DownloadQuality quality = DownloadQuality.Highest)
     {
         var link = ParseLink(text);
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("保存位置不可用，请重新选择文件夹。");
@@ -112,7 +127,9 @@ internal static class DownloadEngine
             var manifest = Path.Combine(stage, "result.jsonl");
             var argsDownload = new List<string> { "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--playlist-items", "1", "--no-progress",
                 "--quiet", "--no-color", "--no-simulate", "--encoding", "utf-8", "--socket-timeout", "20", "--ffmpeg-location", ffmpeg,
-                "-S", "vcodec:h264,acodec:aac", "--windows-filenames", "-P", stage, "-o", "%(title).100B [%(id).32B].%(ext)s",
+                "--format", Format(quality), "--format-sort-force",
+                "--format-sort", "res,quality,lang,fps,hdr:12,vcodec:h264,acodec:aac",
+                "--windows-filenames", "-P", stage, "-o", "%(title).100B [%(id).32B].%(ext)s",
                 "--print-to-file", "after_move:%(filepath)j", manifest };
             if (cookieFile != null) {
                 // yt-dlp writes its cookie jar back on exit. Keep the selected file intact.
@@ -127,6 +144,8 @@ internal static class DownloadEngine
                 await Run(ytdlp, argsDownload, token);
             } catch (IOException ex) {
                 var detail = ex.Message.ToLowerInvariant();
+                if (quality != DownloadQuality.Highest && detail.Contains("requested format is not available"))
+                    throw UnavailableQuality(quality);
                 if (browser != null && new[] { "cookie", "dpapi", "decrypt", "keyring" }.Any(detail.Contains))
                     throw new LoginRequiredException("无法使用该浏览器的登录状态。请选择已登录的浏览器或本站 cookies.txt 后重试。");
                 if (RequiresLogin(detail))
@@ -139,10 +158,14 @@ internal static class DownloadEngine
             if (!string.Equals(Path.GetDirectoryName(input), stage, StringComparison.OrdinalIgnoreCase) || !File.Exists(input))
                 throw new IOException("下载结果路径无效。");
             using var data = JsonDocument.Parse(await Run(ffprobe, new[] { "-v", "error", "-show_entries",
-                "stream=codec_type,codec_name,pix_fmt", "-of", "json", input }, token));
+                "stream=codec_type,codec_name,pix_fmt,width,height", "-of", "json", input }, token));
             var streams = data.RootElement.GetProperty("streams").EnumerateArray().ToArray();
             var video = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "video");
             if (video.ValueKind == JsonValueKind.Undefined) throw new IOException("这条作品只有音频。");
+            if (quality != DownloadQuality.Highest &&
+                (!video.TryGetProperty("width", out var width) || !video.TryGetProperty("height", out var height)
+                 || Math.Min(width.GetInt32(), height.GetInt32()) != (int)quality))
+                throw UnavailableQuality(quality);
             var audio = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "audio");
             var copyVideo = video.GetProperty("codec_name").GetString() == "h264" &&
                 video.TryGetProperty("pix_fmt", out var pix) && pix.GetString() == "yuv420p";

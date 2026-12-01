@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 
 source = Path(__file__).resolve().parent
-version = "1.4.5"
+version = "1.5.0"
 archive = source.parent / "build" / f"视频下载器 {version} Windows x64 便携版.zip"
 cache = Path(os.environ.get("VIDEO_DOWNLOADER_ASSET_CACHE", Path.home() / ".cache" / "VideoDownloader" / "windows-x64"))
 

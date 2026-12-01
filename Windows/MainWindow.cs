@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Microsoft.Win32;
 
 namespace PingCodeDownloader;
 
@@ -16,31 +17,64 @@ internal static class Program
     }
 }
 
-internal sealed record Preferences(string Folder);
+internal sealed record Preferences(string Folder, string? Appearance = null);
+
+internal sealed record AppearancePalette(bool Dark)
+{
+    public Color Surface => Shade(0xFAF8F7, 0x181818);
+    public Color Paper => Shade(0xFFFFFF, 0x222220);
+    public Color Field => Shade(0xFFFFFF, 0x191919);
+    public Color Ink => Shade(0x242C39, 0xF2F2F2);
+    public Color Muted => Shade(0x645B57, 0xC3C0BD);
+    public Color Border => Shade(0xE7DFDA, 0x3D3C38);
+    public Color Selected => Shade(0xF3E9E5, 0x302622);
+    public Color Accent => Shade(0xB4482E, 0xFF9A72);
+    public Color Primary => Shade(0xB4482E, 0xF75614);
+    public Color OnPrimary => Shade(0xFFFFFF, 0x1C100B);
+    public Color Success => Shade(0x216553, 0x9BDBBC);
+    public Color SuccessBackground => Shade(0xEAF5EF, 0x203329);
+    public Color ErrorBackground => Shade(0xF7F0EC, 0x2B211D);
+
+    private Color Shade(int light, int dark) => Color.FromArgb((Dark ? dark : light) | unchecked((int)0xFF000000));
+}
 
 internal sealed class MainWindow : Form
 {
-    internal static readonly Color Rail = Color.FromArgb(25, 23, 21), Surface = Color.FromArgb(36, 33, 31),
-        Ink = Color.FromArgb(246, 239, 229), Orange = Color.FromArgb(255, 105, 64);
-    private static readonly Color Muted = Color.FromArgb(199, 188, 178), Selected = Color.FromArgb(65, 42, 32);
     private static readonly string UserDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "PingCodeVideoDownloader");
     private static readonly string SettingsPath = Path.Combine(UserDir, "preferences.json");
 
-    private readonly Panel rail = new() { Dock = DockStyle.Left, Width = 156, BackColor = Rail };
-    private readonly Panel body = new() { Dock = DockStyle.Fill, AutoScroll = true };
-    private readonly Panel links = new() { Dock = DockStyle.Fill }, wechat = new() { Dock = DockStyle.Fill };
-    private readonly TextBox source = new() { PlaceholderText = "https://…", BorderStyle = BorderStyle.FixedSingle,
-        BackColor = Rail, ForeColor = Ink, AccessibleName = "视频链接" };
-    private readonly Label linkStatus = CreateLabel(""), serviceStatus = CreateLabel("");
-    private readonly Button go = CreateButton("下载视频"), reveal = CreateButton("在文件夹中显示");
-    private readonly ComboBox login = new() { DropDownStyle = ComboBoxStyle.DropDownList,
-        AccessibleName = "登录方式", BackColor = Rail, ForeColor = Ink };
-    private sealed record LoginChoice(string Label, string? Browser = null, bool FromFile = false)
+    private readonly Panel headerLine = new() { Height = 1, Dock = DockStyle.Top };
+    private readonly PictureBox mark = new() { Size = new Size(110, 29), Anchor = AnchorStyles.Left,
+        SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "PingCode AI" };
+    private readonly Button appearance = CreateButton("");
+    private readonly List<Action<AppearancePalette>> themeStyles = new();
+    private AppearancePalette theme = new(false);
+    private enum DownloadStatus { Notice, Success, Error }
+    private DownloadStatus statusStyle;
+    private readonly Panel body = new() { Dock = DockStyle.Fill };
+    private readonly Panel links = new() { Dock = DockStyle.Fill, AutoScroll = true },
+        wechat = new() { Dock = DockStyle.Fill, AutoScroll = true };
+    private readonly TextBox source = new() { PlaceholderText = "粘贴作品链接或分享文字", BorderStyle = BorderStyle.FixedSingle,
+        AccessibleName = "视频链接" };
+    private readonly Label linkStatus = new() { AutoSize = true }, serviceStatus = new() { Text = "未启动", AutoSize = true };
+    private readonly Button go = CreateButton("开始下载"), paste = CreateButton("粘贴"),
+        reveal = CreateButton("显示文件");
+    private readonly ProgressBar progress = new() { Style = ProgressBarStyle.Marquee, Width = 84, Height = 5,
+        Visible = false, AccessibleName = "下载进度" };
+    private readonly TableLayoutPanel result = Inline();
+    private readonly ComboBox quality = new() { DropDownStyle = ComboBoxStyle.DropDownList,
+        AccessibleName = "画质", FlatStyle = FlatStyle.Flat };
+    private sealed record QualityChoice(string Label, DownloadQuality Value)
     {
         public override string ToString() => Label;
     }
-    private readonly LoginChoice automatic = new("自动（需要登录时使用系统默认浏览器）");
+
+    private readonly Button login = CreateButton("登录 · 自动");
+    private readonly ContextMenuStrip loginMenu = new();
+    private sealed record LoginChoice(string Label, string? Browser = null, bool FromFile = false);
+    private static readonly LoginChoice Automatic = new("自动");
+    private LoginChoice loginChoice = Automatic;
     private static readonly (string Name, string Id, string ProgId)[] browsers = {
         ("Microsoft Edge", "edge", "MSEdgeHTM"), ("Google Chrome", "chrome", "ChromeHTML"),
         ("Firefox", "firefox", "FirefoxURL"), ("Brave", "brave", "BraveHTML"),
@@ -67,11 +101,12 @@ internal sealed class MainWindow : Form
     }
 
     private readonly Button launch = CreateButton("启动组件");
+    private readonly ToolTip hints = new();
     private readonly List<Label> folderLabels = new();
     private readonly Button navLinks = CreateButton("链接下载"), navWeChat = CreateButton("微信视频号");
     private Preferences prefs;
     private string? latest;
-    private bool busy;
+    private bool busy, showingWeChat;
     private Process? component;
     private string? activeFolder;
     private readonly System.Windows.Forms.Timer serviceTimer = new() { Interval = 1000 };
@@ -79,8 +114,8 @@ internal sealed class MainWindow : Form
     public MainWindow()
     {
         Text = "视频下载器"; Font = new Font("Microsoft YaHei UI", 10);
-        AutoScaleMode = AutoScaleMode.Dpi; BackColor = Surface; ForeColor = Ink;
-        ClientSize = new Size(748, 470); MinimumSize = new Size(710, 505);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(710, 445); MinimumSize = new Size(596, 388);
         StartPosition = FormStartPosition.CenterScreen;
         prefs = new Preferences(DefaultDownloads());
         if (File.Exists(SettingsPath)) {
@@ -89,14 +124,21 @@ internal sealed class MainWindow : Form
                 if (loaded != null && Path.IsPathFullyQualified(loaded.Folder)) prefs = loaded;
             } catch (Exception ex) { linkStatus.Text = "未能读取保存位置：" + ex.Message; }
         }
-        Controls.Add(body); Controls.Add(rail); body.Controls.Add(wechat); body.Controls.Add(links);
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("PingCodeAI.png")!;
-        using var logo = Image.FromStream(stream);
-        var mark = new PictureBox { Image = new Bitmap(logo), SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "PingCode AI" };
-        Put(rail, mark, 15, 29, 124, 31);
-        Put(rail, navLinks, 12, 89, 132, 36); Put(rail, navWeChat, 12, 130, 132, 36);
-        navLinks.Click += (_, _) => SelectPage(false); navWeChat.Click += (_, _) => SelectPage(true);
+        theme = new AppearancePalette(UsesDarkAppearance());
+        Controls.Add(body);
+        body.Controls.Add(wechat);
+        body.Controls.Add(links);
+        Controls.Add(headerLine);
+        BuildHeader();
         BuildLinks(); BuildWeChat(); UpdateFolder(); SelectPage(false);
+        OnTheme(p => {
+            BackColor = p.Surface;
+            ForeColor = p.Ink;
+            headerLine.BackColor = p.Border;
+            source.BackColor = quality.BackColor = p.Field;
+            source.ForeColor = quality.ForeColor = p.Ink;
+        });
+        UpdateAppearance();
         serviceTimer.Tick += (_, _) => {
             if (component == null || !component.HasExited) return;
             var exit = component.ExitCode;
@@ -107,6 +149,7 @@ internal sealed class MainWindow : Form
         FormClosing += (_, e) => {
             if (busy) { e.Cancel = true; MessageBox.Show(this, "文件还在下载或转换，请在完成后关闭窗口。"); }
         };
+        FormClosed += (_, _) => { hints.Dispose(); loginMenu.Dispose(); serviceTimer.Dispose(); mark.Image?.Dispose(); };
     }
 
     [DllImport("shell32.dll")]
@@ -120,37 +163,220 @@ internal sealed class MainWindow : Form
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     }
 
-    private static Label CreateLabel(string text) => new() { Text = text, ForeColor = Muted, AutoEllipsis = true };
+    private bool UsesDarkAppearance() => prefs.Appearance switch {
+        "dark" => true,
+        "light" => false,
+        _ => Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme", 1) is 0
+    };
+
+    private void OnTheme(Action<AppearancePalette> style)
+    {
+        themeStyles.Add(style);
+        style(theme);
+    }
+
+    private void UpdateAppearance()
+    {
+        theme = new(UsesDarkAppearance());
+        foreach (var style in themeStyles) style(theme);
+        UpdateNavigation();
+        StyleResult();
+        string label = theme.Dark ? "切换为浅色主题" : "切换为深色主题";
+        appearance.Text = theme.Dark ? "☼" : "☾";
+        appearance.AccessibleName = label;
+        hints.SetToolTip(appearance, label);
+
+        var file = theme.Dark ? "PingCodeAI.png" : "PingCodeAI-Light.png";
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(file)!;
+        using var logo = Image.FromStream(stream);
+        var previous = mark.Image;
+        mark.Image = new Bitmap(logo);
+        previous?.Dispose();
+        UpdateTitleBar();
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        UpdateTitleBar();
+    }
+
+    private void UpdateTitleBar()
+    {
+        if (!IsHandleCreated) return;
+        const int useImmersiveDarkMode = 20;
+        int dark = theme.Dark ? 1 : 0;
+        DwmSetWindowAttribute(Handle, useImmersiveDarkMode, ref dark, sizeof(int));
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
+        const int captionColor = 35, textColor = 36;
+        int background = ColorTranslator.ToWin32(theme.Surface), text = ColorTranslator.ToWin32(theme.Ink);
+        DwmSetWindowAttribute(Handle, captionColor, ref background, sizeof(int));
+        DwmSetWindowAttribute(Handle, textColor, ref text, sizeof(int));
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        const int settingChanged = 0x001A;
+        if (m.Msg == settingChanged && prefs is { Appearance: null } && UsesDarkAppearance() != theme.Dark)
+            UpdateAppearance();
+    }
+
+    private void BuildHeader()
+    {
+        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 56, ColumnCount = 3, RowCount = 1,
+            Padding = new Padding(24, 0, 24, 0) };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        Controls.Add(header);
+        header.Controls.Add(mark, 0, 0);
+
+        var tabs = Inline();
+        tabs.Dock = DockStyle.None;
+        tabs.Anchor = AnchorStyles.None;
+        tabs.Padding = new Padding(3);
+        tabs.BorderStyle = BorderStyle.FixedSingle;
+        navLinks.AccessibleName = "链接下载";
+        navWeChat.AccessibleName = "微信视频号";
+        AddColumn(tabs, navLinks);
+        AddColumn(tabs, navWeChat);
+        header.Controls.Add(tabs, 1, 0);
+
+        appearance.Anchor = AnchorStyles.Right;
+        appearance.AutoSize = false;
+        appearance.Padding = Padding.Empty;
+        appearance.Size = new Size(34, 34);
+        appearance.Font = new Font("Segoe UI Symbol", 12);
+        appearance.Click += (_, _) => {
+            if (Save(prefs with { Appearance = theme.Dark ? "light" : "dark" })) UpdateAppearance();
+        };
+        header.Controls.Add(appearance, 2, 0);
+        navLinks.Click += (_, _) => SelectPage(false);
+        navWeChat.Click += (_, _) => SelectPage(true);
+        OnTheme(p => {
+            header.BackColor = p.Surface;
+            tabs.BackColor = p.Paper;
+            appearance.BackColor = p.Selected;
+            appearance.ForeColor = p.Accent;
+            appearance.FlatAppearance.MouseOverBackColor = p.Border;
+        });
+    }
+
+    private Label CreateLabel(string text, bool emphasized = false)
+    {
+        var label = new Label { Text = text, AutoSize = true };
+        OnTheme(p => label.ForeColor = emphasized ? p.Ink : p.Muted);
+        return label;
+    }
+
     private static Button CreateButton(string text)
     {
-        var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, ForeColor = Ink, BackColor = Surface, Cursor = Cursors.Hand };
-        b.FlatAppearance.BorderSize = 0; return b;
+        var button = new Button { Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true,
+            MinimumSize = new Size(0, 32), Padding = new Padding(9, 0, 9, 0),
+            Margin = Padding.Empty, Cursor = Cursors.Hand };
+        button.FlatAppearance.BorderSize = 0;
+        return button;
     }
 
-    private static void Put(Control parent, Control child, int x, int y, int w, int h, bool wide = false)
+    private void StyleButton(Button button, bool primary = false, bool link = false)
     {
-        child.SetBounds(x, y, w, h); parent.Controls.Add(child);
-        if (wide) child.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        void Apply(AppearancePalette p) {
+            button.BackColor = primary ? button.Enabled ? p.Primary : p.Selected : p.Paper;
+            button.ForeColor = primary ? button.Enabled ? p.OnPrimary : p.Muted : link ? p.Accent : p.Ink;
+            button.FlatAppearance.BorderSize = primary || link ? 0 : 1;
+            button.FlatAppearance.BorderColor = p.Border;
+            button.FlatAppearance.MouseOverBackColor = primary ? p.Primary : p.Selected;
+            button.FlatAppearance.MouseDownBackColor = primary ? p.Primary : p.Border;
+        }
+        if (primary) {
+            button.MinimumSize = new Size(110, 37);
+            button.EnabledChanged += (_, _) => Apply(theme);
+        }
+        OnTheme(Apply);
     }
 
-    private void Heading(Panel parent, string title, string description)
+    private TableLayoutPanel Stack(Padding padding, bool card = false)
     {
-        var heading = CreateLabel(title); heading.Font = new Font(Font.FontFamily, 22, FontStyle.Bold); heading.ForeColor = Ink;
-        Put(parent, heading, 24, 19, 460, 47, true);
-        Put(parent, CreateLabel(description), 26, 71, 485, 31, true);
+        var table = Inline();
+        OnTheme(p => table.BackColor = card ? p.Paper : p.Surface);
+        table.Padding = padding;
+        table.RowCount = 0;
+        table.ColumnCount = 1;
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        return table;
     }
 
-    private void FolderRow(Panel parent, int top)
+    private Panel Divider()
     {
-        var label = CreateLabel(""); folderLabels.Add(label);
-        Put(parent, label, 26, top + 4, 403, 27, true);
-        var change = CreateButton("更改…"); change.AccessibleName = "更改下载位置"; change.ForeColor = Orange;
-        Put(parent, change, 437, top, 74, 29); change.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        var panel = new Panel { Height = 1, Dock = DockStyle.Top };
+        OnTheme(p => panel.BackColor = p.Border);
+        return panel;
+    }
+
+    private static TableLayoutPanel Inline() => new() { Dock = DockStyle.Top, Margin = Padding.Empty,
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, RowCount = 1 };
+
+    private static void AddColumn(TableLayoutPanel row, Control child, bool stretch = false)
+    {
+        int column = row.ColumnCount++;
+        row.ColumnStyles.Add(stretch ? new ColumnStyle(SizeType.Percent, 100) : new ColumnStyle(SizeType.AutoSize));
+        row.Controls.Add(child, column, 0);
+    }
+
+    private static void AddRow(TableLayoutPanel table, Control child, int top = 0)
+    {
+        child.Margin = new Padding(0, top, 0, 0);
+        int row = table.RowCount++;
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        table.Controls.Add(child, 0, row);
+    }
+
+    private TableLayoutPanel Page(Panel host, string title, string subtitle)
+    {
+        var table = Stack(new Padding(28, 24, 28, 24));
+        host.Controls.Add(table);
+        var heading = CreateLabel(title, emphasized: true);
+        heading.Font = new Font(Font.FontFamily, 22, FontStyle.Bold);
+        AddRow(table, heading);
+        AddRow(table, CreateLabel(subtitle), 4);
+        return table;
+    }
+
+    private TableLayoutPanel FolderRow()
+    {
+        var row = Inline();
+        var name = CreateLabel("保存到", emphasized: true);
+        name.Anchor = AnchorStyles.Left;
+        name.Margin = new Padding(0, 0, 10, 0);
+        var path = new Label { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
+            Dock = DockStyle.Fill, MinimumSize = new Size(0, 32), Margin = new Padding(0, 0, 8, 0) };
+        OnTheme(p => path.ForeColor = p.Muted);
+        folderLabels.Add(path);
+        var change = CreateButton("更改…");
+        StyleButton(change);
+        change.AccessibleName = "更改下载位置";
         change.Click += (_, _) => {
             using var picker = new FolderBrowserDialog { Description = "选择下载位置", UseDescriptionForTitle = true,
                 SelectedPath = Directory.Exists(prefs.Folder) ? prefs.Folder : DefaultDownloads(), ShowNewFolderButton = true };
             if (picker.ShowDialog(this) == DialogResult.OK && Save(prefs with { Folder = picker.SelectedPath })) UpdateFolder();
         };
+        AddColumn(row, name);
+        AddColumn(row, path, stretch: true);
+        AddColumn(row, change);
+        return row;
+    }
+
+    private static void WrapToPage(Panel host, Label label, int inset)
+    {
+        void UpdateWidth() => label.MaximumSize = new Size(
+            Math.Max(140, host.ClientSize.Width - inset - SystemInformation.VerticalScrollBarWidth), 0);
+        host.SizeChanged += (_, _) => UpdateWidth();
+        UpdateWidth();
     }
 
     private bool Save(Preferences next)
@@ -165,50 +391,224 @@ internal sealed class MainWindow : Form
 
     private void UpdateFolder()
     {
-        foreach (var label in folderLabels) label.Text = "保存到   " + prefs.Folder;
-        if (activeFolder != null) serviceStatus.Text = "本次服务保存到 " + activeFolder + "。新位置在下次启动时生效。";
+        foreach (var label in folderLabels) {
+            label.Text = prefs.Folder;
+            hints.SetToolTip(label, prefs.Folder);
+        }
+        if (activeFolder != null)
+            serviceStatus.Text = string.Equals(activeFolder, prefs.Folder, StringComparison.OrdinalIgnoreCase)
+                ? "组件正在运行。请从电脑版微信打开「视频号」。"
+                : "组件正保存到 " + activeFolder + "。重启组件后会使用新位置。";
     }
 
     private void SelectPage(bool showWeChat)
     {
+        showingWeChat = showWeChat;
         wechat.Visible = showWeChat; links.Visible = !showWeChat;
-        navLinks.BackColor = showWeChat ? Rail : Selected; navLinks.ForeColor = showWeChat ? Muted : Orange;
-        navWeChat.BackColor = showWeChat ? Selected : Rail; navWeChat.ForeColor = showWeChat ? Orange : Muted;
+        UpdateNavigation();
         AcceptButton = showWeChat ? null : go;
         if (!showWeChat) source.Focus();
     }
 
+    private void UpdateNavigation()
+    {
+        void StyleTab(Button tab, bool selected) {
+            tab.BackColor = selected ? theme.Selected : theme.Paper;
+            tab.ForeColor = selected ? theme.Accent : theme.Muted;
+            tab.FlatAppearance.MouseOverBackColor = theme.Selected;
+            tab.FlatAppearance.MouseDownBackColor = theme.Border;
+            tab.AccessibleDescription = selected ? "当前页面" : null;
+        }
+        StyleTab(navLinks, !showingWeChat);
+        StyleTab(navWeChat, showingWeChat);
+    }
+
     private void BuildLinks()
     {
-        Heading(links, "链接下载", "粘贴作品链接或分享文字，保存为 MP4。");
-        Put(links, CreateLabel("视频链接"), 26, 109, 200, 24);
-        Put(links, source, 26, 138, 485, 33, true); FolderRow(links, 184);
-        Put(links, CreateLabel("登录方式"), 26, 228, 84, 26);
-        Put(links, login, 114, 224, 397, 31, true);
-        login.Items.Add(automatic);
-        login.Items.Add(new LoginChoice("无需登录"));
-        var defaultId = DefaultBrowser();
-        foreach (var browser in browsers) {
-            var label = browser.Id == defaultId ? browser.Name + "（系统默认）" : browser.Name;
-            login.Items.Add(new LoginChoice(label, browser.Id));
-        }
-        login.Items.Add(new LoginChoice("选择本站 cookies.txt…", FromFile: true));
-        login.SelectedIndex = 0;
-        Put(links, go, 26, 273, 485, 36, true);
-        go.BackColor = Orange; go.ForeColor = Rail; go.Enabled = false;
-        source.TextChanged += (_, _) => go.Enabled = !busy && !string.IsNullOrWhiteSpace(source.Text);
-        go.Click += async (_, _) => await Download();
-        var platforms = CreateButton("查看支持平台"); platforms.ForeColor = Orange;
-        Put(links, CreateLabel("由 yt-dlp 解析"), 26, 328, 111, 28);
-        Put(links, platforms, 136, 323, 115, 30);
-        platforms.Click += (_, _) => { using var form = new PlatformsForm(); form.ShowDialog(this); };
-        Put(links, linkStatus, 26, 365, 485, 50, true);
-        Put(links, reveal, 26, 421, 142, 30); reveal.Visible = false;
-        reveal.Click += (_, _) => {
-            if (latest == null) return;
-            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
-            start.Arguments = "/select,\"" + latest + "\""; Process.Start(start);
+        var page = Page(links, "下载视频", "将在线视频保存为 MP4。");
+        var card = Stack(new Padding(18), card: true);
+        AddRow(page, card, 18);
+        var label = CreateLabel("视频链接", emphasized: true);
+        StyleButton(paste);
+        AddRow(card, label);
+
+        var entry = Inline();
+        source.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        source.Margin = new Padding(0, 0, 8, 0);
+        AddColumn(entry, source, stretch: true);
+        AddColumn(entry, paste);
+        hints.SetToolTip(paste, "从剪贴板粘贴视频链接");
+        AddRow(card, entry, 6);
+        paste.Click += (_, _) => PasteLink();
+        source.TextChanged += (_, _) => {
+            go.Enabled = !busy && !string.IsNullOrWhiteSpace(source.Text);
+            ClearDownloadStatus();
         };
+
+        AddRow(card, FolderRow(), 12);
+        AddRow(card, Divider(), 9);
+
+        var actions = Inline();
+        var qualityLabel = CreateLabel("画质", emphasized: true);
+        StyleButton(go, primary: true);
+        qualityLabel.Anchor = AnchorStyles.Left;
+        qualityLabel.Margin = new Padding(0, 0, 10, 0);
+        quality.Anchor = AnchorStyles.Left;
+        quality.Width = 117;
+        quality.Margin = Padding.Empty;
+        quality.Items.Add(new QualityChoice("最高可用", DownloadQuality.Highest));
+        quality.Items.Add(new QualityChoice("1080p", DownloadQuality.P1080));
+        quality.Items.Add(new QualityChoice("720p", DownloadQuality.P720));
+        quality.SelectedIndex = 0;
+        quality.SelectedIndexChanged += (_, _) => ClearDownloadError();
+        progress.Anchor = AnchorStyles.Right;
+        progress.Margin = new Padding(8, 0, 11, 0);
+        AddColumn(actions, qualityLabel);
+        AddColumn(actions, quality);
+        AddColumn(actions, progress, stretch: true);
+        AddColumn(actions, go);
+        AddRow(card, actions, 12);
+        go.Enabled = false;
+        go.Click += async (_, _) => await Download();
+
+        result.Padding = new Padding(10);
+        result.Visible = false;
+        linkStatus.Anchor = AnchorStyles.Left;
+        linkStatus.Margin = Padding.Empty;
+        reveal.AccessibleName = "在文件夹中显示下载文件";
+        reveal.Margin = new Padding(8, 0, 0, 0);
+        AddColumn(result, linkStatus, stretch: true);
+        AddColumn(result, reveal);
+        WrapToPage(links, linkStatus, 218);
+        AddRow(page, result, 12);
+        reveal.Click += (_, _) => RevealFile();
+        if (linkStatus.Text.Length != 0) ShowDownloadStatus(linkStatus.Text, DownloadStatus.Error);
+
+        var utilities = Inline();
+        var platforms = CreateButton("支持平台");
+        StyleButton(platforms, link: true);
+        platforms.Click += (_, _) => { using var form = new PlatformsForm(theme); form.ShowDialog(this); };
+        login.Anchor = AnchorStyles.Right;
+        StyleButton(login, link: true);
+        hints.SetToolTip(login, "选择下载时使用的登录方式");
+        login.AccessibleName = "登录方式：自动";
+        AddColumn(utilities, platforms);
+        AddColumn(utilities, login, stretch: true);
+        AddRow(page, utilities, 10);
+        BuildLoginMenu();
+    }
+
+    private void PasteLink()
+    {
+        try {
+            var text = Clipboard.GetText();
+            if (string.IsNullOrWhiteSpace(text)) {
+                ShowDownloadStatus("剪贴板里没有文字。请先复制视频链接。", DownloadStatus.Error);
+            } else {
+                source.Text = text.ReplaceLineEndings(" ");
+                source.SelectionStart = source.TextLength;
+                ClearDownloadStatus();
+            }
+        } catch (ExternalException) {
+            ShowDownloadStatus("暂时无法读取剪贴板。请再试一次。", DownloadStatus.Error);
+        }
+        source.Focus();
+    }
+
+    private void RevealFile()
+    {
+        if (latest == null) return;
+        if (!File.Exists(latest)) {
+            ShowDownloadStatus("找不到下载文件，文件可能已移动。", DownloadStatus.Error);
+            return;
+        }
+        try {
+            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
+            start.Arguments = "/select,\"" + latest + "\"";
+            Process.Start(start);
+        } catch (System.ComponentModel.Win32Exception) {
+            ShowDownloadStatus("无法打开文件夹。\n" + Path.GetDirectoryName(latest), DownloadStatus.Error);
+        }
+    }
+
+    private void BuildLoginMenu()
+    {
+        void AddChoice(LoginChoice choice, string? menuLabel = null) {
+            var item = new ToolStripMenuItem(menuLabel ?? choice.Label) { Checked = choice == Automatic };
+            item.Click += (_, _) => {
+                loginChoice = choice;
+                login.Text = "登录 · " + choice.Label;
+                login.AccessibleName = "登录方式：" + choice.Label;
+                foreach (var entry in loginMenu.Items.OfType<ToolStripMenuItem>())
+                    entry.Checked = entry == item;
+                ClearDownloadError();
+            };
+            loginMenu.Items.Add(item);
+        }
+        AddChoice(Automatic, "自动（按需使用默认浏览器）");
+        AddChoice(new LoginChoice("无需登录"));
+        loginMenu.Items.Add(new ToolStripSeparator());
+        var defaultId = DefaultBrowser();
+        foreach (var browser in browsers)
+            AddChoice(new LoginChoice(browser.Name, browser.Id),
+                browser.Id == defaultId ? browser.Name + "（系统默认）" : browser.Name);
+        loginMenu.Items.Add(new ToolStripSeparator());
+        AddChoice(new LoginChoice("Cookie 文件", FromFile: true), "选择本站 cookies.txt…");
+        login.Click += (_, _) => OpenLoginMenu();
+        OnTheme(p => {
+            loginMenu.BackColor = p.Paper;
+            loginMenu.ForeColor = p.Ink;
+            loginMenu.Renderer = new ToolStripProfessionalRenderer(new LoginMenuColors(p));
+        });
+    }
+
+    private sealed class LoginMenuColors(AppearancePalette palette) : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => palette.Paper;
+        public override Color MenuItemSelected => palette.Selected;
+        public override Color MenuItemBorder => palette.Border;
+        public override Color MenuBorder => palette.Border;
+        public override Color ImageMarginGradientBegin => palette.Paper;
+        public override Color ImageMarginGradientMiddle => palette.Paper;
+        public override Color ImageMarginGradientEnd => palette.Paper;
+        public override Color SeparatorDark => palette.Border;
+        public override Color SeparatorLight => palette.Paper;
+    }
+
+    private void OpenLoginMenu() => loginMenu.Show(login, new Point(0, login.Height));
+
+    private void ClearDownloadStatus()
+    {
+        latest = null;
+        result.Visible = false;
+        linkStatus.Text = "";
+        reveal.Visible = false;
+    }
+
+    private void ClearDownloadError()
+    {
+        if (!busy && latest == null) ClearDownloadStatus();
+    }
+
+    private void ShowDownloadStatus(string message, DownloadStatus status)
+    {
+        linkStatus.Text = message;
+        statusStyle = status;
+        StyleResult();
+        reveal.Visible = status == DownloadStatus.Success;
+        result.Visible = true;
+    }
+
+    private void StyleResult()
+    {
+        (result.BackColor, linkStatus.ForeColor) = statusStyle switch {
+            DownloadStatus.Success => (theme.SuccessBackground, theme.Success),
+            DownloadStatus.Error => (theme.ErrorBackground, theme.Accent),
+            _ => (theme.Paper, theme.Muted)
+        };
+        reveal.BackColor = result.BackColor;
+        reveal.ForeColor = theme.Ink;
+        reveal.FlatAppearance.MouseOverBackColor = theme.Selected;
     }
 
     private void CheckFolder()
@@ -219,8 +619,9 @@ internal sealed class MainWindow : Form
 
     private async Task Download()
     {
-        if (busy) return;
-        var choice = (LoginChoice)login.SelectedItem!;
+        if (busy || string.IsNullOrWhiteSpace(source.Text)) return;
+        var choice = loginChoice;
+        var selectedQuality = ((QualityChoice)quality.SelectedItem!).Value;
         string? cookieFile = null;
         if (choice.FromFile) {
             using var picker = new OpenFileDialog { Title = "选择自己为此网站导出的 Netscape 格式 cookies.txt",
@@ -229,31 +630,55 @@ internal sealed class MainWindow : Form
             cookieFile = picker.FileName;
         }
         bool chooseLogin = false;
-        busy = true; go.Enabled = source.Enabled = login.Enabled = false; reveal.Visible = false;
+        ClearDownloadStatus();
+        busy = true;
+        go.Enabled = source.Enabled = paste.Enabled = login.Enabled = quality.Enabled = false;
+        go.Text = "正在下载…";
+        progress.Visible = true;
         try {
-            CheckFolder(); linkStatus.Text = "正在下载并检查播放格式…";
-            latest = choice == automatic
+            CheckFolder();
+            latest = choice == Automatic
                 ? await DownloadEngine.DownloadAutomatic(source.Text, prefs.Folder, CancellationToken.None,
-                    DefaultBrowser, id => linkStatus.Text = $"网站要求登录，正在使用 {browsers.First(b => b.Id == id).Name} 重试…")
-                : await DownloadEngine.Download(source.Text, prefs.Folder, CancellationToken.None, choice.Browser, cookieFile);
-            linkStatus.Text = "已保存：" + Path.GetFileName(latest); reveal.Visible = true;
+                    DefaultBrowser, id => ShowDownloadStatus(
+                        $"正在使用 {browsers.First(b => b.Id == id).Name} 的登录状态重试…", DownloadStatus.Notice),
+                    quality: selectedQuality)
+                : await DownloadEngine.Download(source.Text, prefs.Folder, CancellationToken.None, choice.Browser, cookieFile,
+                    quality: selectedQuality);
+            ShowDownloadStatus("下载完成\n" + Path.GetFileName(latest), DownloadStatus.Success);
         } catch (LoginRequiredException ex) {
-            linkStatus.Text = ex.Message;
+            ShowDownloadStatus(ex.Message, DownloadStatus.Error);
             chooseLogin = true;
-        } catch (Exception ex) { linkStatus.Text = ex.Message; }
-        finally {
-            busy = false; source.Enabled = login.Enabled = true; go.Enabled = !string.IsNullOrWhiteSpace(source.Text);
-            if (chooseLogin && links.Visible) { login.Focus(); login.DroppedDown = true; }
+        } catch (Exception ex) {
+            ShowDownloadStatus(ex.Message, DownloadStatus.Error);
+        } finally {
+            busy = false;
+            progress.Visible = false;
+            go.Text = "开始下载";
+            source.Enabled = paste.Enabled = login.Enabled = quality.Enabled = true;
+            go.Enabled = !string.IsNullOrWhiteSpace(source.Text);
+            if (chooseLogin && links.Visible) { login.Focus(); OpenLoginMenu(); }
         }
     }
 
     private void BuildWeChat()
     {
-        Heading(wechat, "微信视频号", "使用 Windows 微信下载组件，启动后从电脑版微信打开「视频号」。");
-        FolderRow(wechat, 111);
-        Put(wechat, launch, 26, 164, 155, 36); launch.BackColor = Orange; launch.ForeColor = Rail;
-        Put(wechat, CreateLabel("点击启动后，组件会单独打开窗口并使用系统代理。首次可能需要确认管理员或证书授权。用完请在组件窗口按 Ctrl+C 停止服务。"), 26, 224, 485, 89, true);
-        Put(wechat, serviceStatus, 26, 323, 485, 68, true);
+        var page = Page(wechat, "微信视频号", "从电脑版微信保存视频号作品。");
+        var card = Stack(new Padding(18), card: true);
+        AddRow(page, card, 18);
+        AddRow(card, FolderRow());
+        AddRow(card, Divider(), 10);
+        var actions = Inline();
+        StyleButton(launch, primary: true);
+        OnTheme(p => serviceStatus.ForeColor = p.Muted);
+        serviceStatus.Anchor = AnchorStyles.Left;
+        serviceStatus.Margin = new Padding(0, 0, 10, 0);
+        WrapToPage(wechat, serviceStatus, 234);
+        AddColumn(actions, serviceStatus, stretch: true);
+        AddColumn(actions, launch);
+        AddRow(card, actions, 12);
+        var instructions = CreateLabel("启动组件后，在电脑版微信打开「视频号」。首次可能需要管理员或证书授权。用完后，在组件窗口按 Ctrl+C 停止服务。");
+        WrapToPage(wechat, instructions, 98);
+        AddRow(card, instructions, 10);
         launch.Click += (_, _) => {
             try {
                 CheckFolder();

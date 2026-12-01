@@ -1,6 +1,8 @@
-视频下载器源码（macOS 1.4.5 build 12，Windows 1.4.5）
+视频下载器源码（macOS 1.5.0 build 13，Windows 1.5.0）
 
 包含 SwiftUI 应用、分享文字链接提取修复、抖音请求签名与音轨合并修复、ego lite Cookie 适配、微信视频号服务、安装打包脚本及检查脚本。
+
+1.5.0 为两端加入画质选择和深浅主题，并优化链接下载与微信视频号页面。
 
 1.4.0 在链接下载页增加「查看支持平台」。打开后读取本机 yt-dlp 的解析器，支持中文别名搜索，省略通用解析器和被标为失效的条目。Windows x64 版沿用品牌侧栏、目录选择和 MP4 下载流程。
 
@@ -13,8 +15,8 @@
 2. 在此源码文件夹中打开终端，运行：bash build.sh
    本机应用生成于 build/视频下载器.app。
 3. 要生成可分享的 Intel / Apple Silicon 通用安装包，运行：bash package.sh
-   输出 build/视频下载器 1.4.5 安装包.zip。
-4. Windows x64 便携版使用 .NET 8 SDK、Python 3 和 curl 构建，可在 macOS 或 Windows 运行 python3 Windows/package.py（Windows 也可用 py Windows/package.py）。首次构建会获取并校验固定版本的组件。输出 build/视频下载器 1.4.5 Windows x64 便携版.zip。用户安装步骤见包内「使用说明.txt」。
+   输出 build/视频下载器 1.5.0 安装包.zip。
+4. Windows x64 便携版使用 .NET 8 SDK、Python 3 和 curl 构建，可在 macOS 或 Windows 运行 python3 Windows/package.py（Windows 也可用 py Windows/package.py）。首次构建会获取并校验固定版本的组件。输出 build/视频下载器 1.5.0 Windows x64 便携版.zip。用户安装步骤见包内「使用说明.txt」。
 
 安装和使用：
 解压生成的安装包，运行其中的「双击安装.command」。安装脚本会检查 yt-dlp 和 FFmpeg，并按需安装依赖、下载微信组件、生成接收机器自己的证书。
@@ -22,8 +24,8 @@
 应用中粘贴链接或整段分享文字后点击下载，会自动读取系统默认浏览器的 Cookie；操作系统可能要求在本机确认钥匙串授权。
 
 文件说明：
-DownloadInterface.swift：原生侧栏界面与下载位置选择。
-Resources/PingCodeAI.png：预览采用的品牌标识。
+DownloadInterface.swift：原生界面、深浅主题与下载位置选择。
+Resources/PingCodeAI.png 与 Resources/PingCodeAI-Light.png：深色和浅色品牌标识。
 VideoDownloader.swift：链接下载状态、yt-dlp 调用和 MP4 播放兼容处理。
 BrowserCookies.swift：默认浏览器识别与 Cookie 来源。
 WeChatService.swift：微信视频号后台服务。

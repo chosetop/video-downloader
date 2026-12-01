@@ -11,12 +11,12 @@ internal sealed class PlatformsForm : Form
     private readonly Dictionary<string, string> aliases = new(StringComparer.OrdinalIgnoreCase);
     private string[] names = Array.Empty<string>();
 
-    public PlatformsForm()
+    public PlatformsForm(AppearancePalette theme)
     {
         Text = "支持平台"; StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(485, 430);
-        BackColor = MainWindow.Surface; ForeColor = MainWindow.Ink; Font = new Font("Microsoft YaHei UI", 10);
+        BackColor = theme.Surface; ForeColor = theme.Ink; Font = new Font("Microsoft YaHei UI", 10);
         Padding = new Padding(18); MinimumSize = new Size(355, 290);
-        list.BackColor = search.BackColor = MainWindow.Rail; list.ForeColor = search.ForeColor = MainWindow.Ink;
+        list.BackColor = search.BackColor = theme.Paper; list.ForeColor = search.ForeColor = theme.Ink;
         Controls.Add(list); Controls.Add(search); Controls.Add(note);
         using var file = Assembly.GetExecutingAssembly().GetManifestResourceStream("platforms.tsv")!;
         using var reader = new StreamReader(file);
@@ -30,7 +30,7 @@ internal sealed class PlatformsForm : Form
                 var items = await DownloadEngine.Platforms(lifetime.Token);
                 if (IsDisposed) return;
                 names = items.OrderByDescending(aliases.ContainsKey).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
-                note.Text = "来自本机 yt-dlp 的解析器列表。一个平台可能有多个入口，部分作品需要登录。";
+                note.Text = "搜索可下载的平台。部分作品需要登录。";
                 Filter(); search.Focus();
             } catch (OperationCanceledException) { }
             catch (Exception ex) { if (!IsDisposed) note.Text = ex.Message; }
