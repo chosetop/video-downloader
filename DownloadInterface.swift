@@ -197,14 +197,6 @@ private struct LinksPanel: View {
                 .disabled(download.downloading)
             }
             FolderRow(folder: folder)
-            Picker("画质", selection: $download.quality) {
-                ForEach(DownloadQuality.allCases, id: \.self) { quality in
-                    Text(quality.rawValue).tag(quality)
-                }
-            }
-            .pickerStyle(.menu)
-            .fixedSize()
-            .disabled(download.downloading)
             Button(action: start) {
                 Label("下载视频", systemImage: "arrow.down.to.line")
                     .frame(maxWidth: .infinity)
@@ -307,7 +299,7 @@ struct DownloaderWindow: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 640, idealWidth: 718, maxWidth: 980, minHeight: 394, idealHeight: 408, maxHeight: 780)
+        .frame(minWidth: 640, idealWidth: 718, maxWidth: 980, minHeight: 360, idealHeight: 374, maxHeight: 780)
         .background(Brand.surface).foregroundStyle(Brand.ink)
         .preferredColorScheme(.dark).tint(Brand.orange)
         .sheet(isPresented: $showingCredits) { CreditsSheet() }
