@@ -245,7 +245,6 @@ struct DownloaderWindow: View {
     @StateObject private var download = LinkDownload()
     @StateObject private var folder = DownloadFolder()
     @State private var page = Page.links
-    @State private var showingCredits = false
 
     private enum Page: String, CaseIterable {
         case links = "链接下载"
@@ -278,13 +277,6 @@ struct DownloaderWindow: View {
                     .accessibilityAddTraits(page == item ? .isSelected : [])
                 }
                 Spacer()
-                Button {
-                    showingCredits = true
-                } label: {
-                    Label("开源致谢", systemImage: "info.circle")
-                        .foregroundStyle(Brand.secondary).padding(10)
-                }
-                .buttonStyle(.plain).padding(.bottom, 12)
             }
             .padding(.horizontal, 12).padding(.top, 24)
             .frame(width: 156)
@@ -302,7 +294,6 @@ struct DownloaderWindow: View {
         .frame(minWidth: 640, idealWidth: 718, maxWidth: 980, minHeight: 360, idealHeight: 374, maxHeight: 780)
         .background(Brand.surface).foregroundStyle(Brand.ink)
         .preferredColorScheme(.dark).tint(Brand.orange)
-        .sheet(isPresented: $showingCredits) { CreditsSheet() }
         .alert("下载位置不可用", isPresented: Binding(get: { folder.problem != nil },
                                                set: { if !$0 { folder.problem = nil } })) {
             Button("更改位置…") { folder.choose() }
@@ -373,51 +364,5 @@ private struct PlatformsSheet: View {
             } catch { self.error = error.localizedDescription }
             loading = false
         }
-    }
-}
-
-
-private struct CreditsSheet: View {
-    private struct Project: Decodable {
-        let platform, name, purpose, license: String
-        let github, licenseURL: URL
-    }
-
-    @Environment(\.dismiss) private var dismiss
-    private let projects: [Project] = {
-        guard let url = Bundle.main.url(forResource: "credits", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let items = try? JSONDecoder().decode([Project].self, from: data) else { return [] }
-        return items.filter { $0.platform == "all" || $0.platform == "mac" }
-    }()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("开源致谢").font(.title2.bold())
-                Spacer()
-                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            if projects.isEmpty { Text("无法载入组件清单。") }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(projects, id: \.name) { project in
-                        Divider()
-                        Text(project.name).font(.headline)
-                        Text(project.purpose).foregroundStyle(Brand.secondary)
-                        HStack(spacing: 18) {
-                            Link("GitHub", destination: project.github)
-                                .accessibilityLabel(project.name + " GitHub")
-                            Link(project.license, destination: project.licenseURL)
-                                .accessibilityLabel(project.name + " 许可证 " + project.license)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(22).frame(width: 475, height: 425)
-        .background(Brand.surface).foregroundStyle(Brand.ink)
-        .preferredColorScheme(.dark).tint(Brand.orange)
     }
 }

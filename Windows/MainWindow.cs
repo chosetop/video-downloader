@@ -95,11 +95,6 @@ internal sealed class MainWindow : Form
         var mark = new PictureBox { Image = new Bitmap(logo), SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "PingCode AI" };
         Put(rail, mark, 15, 29, 124, 31);
         Put(rail, navLinks, 12, 89, 132, 36); Put(rail, navWeChat, 12, 130, 132, 36);
-        var credits = CreateButton("开源致谢");
-        credits.BackColor = Rail; credits.ForeColor = Muted;
-        Put(rail, credits, 12, rail.ClientSize.Height - 50, 132, 36);
-        credits.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
-        credits.Click += (_, _) => { using var form = new CreditsForm(); form.ShowDialog(this); };
         navLinks.Click += (_, _) => SelectPage(false); navWeChat.Click += (_, _) => SelectPage(true);
         BuildLinks(); BuildWeChat(); UpdateFolder(); SelectPage(false);
         serviceTimer.Tick += (_, _) => {

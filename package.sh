@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 app=$(bash build.sh --universal)
-package="$PWD/build/视频下载器 1.4.4 安装包"
+package="$PWD/build/视频下载器 1.4.5 安装包"
 archive="$package.zip"
 mkdir -p "$package"
 /usr/bin/ditto "$app" "$package/视频下载器.app"

@@ -1,4 +1,4 @@
-视频下载器源码（macOS 1.4.4 build 11，Windows 1.4.4）
+视频下载器源码（macOS 1.4.5 build 12，Windows 1.4.5）
 
 包含 SwiftUI 应用、分享文字链接提取修复、抖音请求签名与音轨合并修复、ego lite Cookie 适配、微信视频号服务、安装打包脚本及检查脚本。
 
@@ -13,8 +13,8 @@
 2. 在此源码文件夹中打开终端，运行：bash build.sh
    本机应用生成于 build/视频下载器.app。
 3. 要生成可分享的 Intel / Apple Silicon 通用安装包，运行：bash package.sh
-   输出 build/视频下载器 1.4.4 安装包.zip。
-4. Windows x64 便携版使用 .NET 8 SDK、Python 3 和 curl 构建，可在 macOS 或 Windows 运行 python3 Windows/package.py（Windows 也可用 py Windows/package.py）。首次构建会获取并校验固定版本的组件。输出 build/视频下载器 1.4.4 Windows x64 便携版.zip。用户安装步骤见包内「使用说明.txt」。
+   输出 build/视频下载器 1.4.5 安装包.zip。
+4. Windows x64 便携版使用 .NET 8 SDK、Python 3 和 curl 构建，可在 macOS 或 Windows 运行 python3 Windows/package.py（Windows 也可用 py Windows/package.py）。首次构建会获取并校验固定版本的组件。输出 build/视频下载器 1.4.5 Windows x64 便携版.zip。用户安装步骤见包内「使用说明.txt」。
 
 安装和使用：
 解压生成的安装包，运行其中的「双击安装.command」。安装脚本会检查 yt-dlp 和 FFmpeg，并按需安装依赖、下载微信组件、生成接收机器自己的证书。
