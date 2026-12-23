@@ -1,43 +1,47 @@
-视频下载器源码（macOS 1.5.0 build 13，Windows 1.5.0）
+PiCode 视频下载器开发说明
+macOS 1.8.2（构建 18） · Windows 1.8.3
 
-包含 SwiftUI 应用、分享文字链接提取修复、抖音请求签名与音轨合并修复、ego lite Cookie 适配、微信视频号服务、安装打包脚本及检查脚本。
+安装成品请使用 README 中的 ZIP 下载链接。GitHub 自动生成的 Source code 压缩包只包含源码。
 
-1.5.0 为两端加入画质选择和深浅主题，并优化链接下载与微信视频号页面。
+构建
 
-1.4.0 在链接下载页增加「查看支持平台」。打开后读取本机 yt-dlp 的解析器，支持中文别名搜索，省略通用解析器和被标为失效的条目。Windows x64 版沿用品牌侧栏、目录选择和 MP4 下载流程。
+macOS
+  需要 macOS 13 或更高版本、Xcode Command Line Tools 和 Python 3。
+  在项目根目录运行 bash build.sh 生成本机应用，或运行 bash package.sh 生成 Intel 与 Apple Silicon 通用安装包。
+  本机应用位于 build/视频下载器.app，安装包为 build/视频下载器 1.8.2 安装包.zip。
 
-1.3.0 使用 PingCode AI 深色侧栏。两个下载入口共用保存位置，默认使用「下载」，点击「更改…」并选择文件夹即可记住新位置。链接下载在开始时确定保存位置，微信视频号服务在启动时确定。
+Windows x64
+  可以在 Windows 或 macOS 上构建。需要 .NET 8 SDK、Python 3 和 curl。
+  运行 python3 Windows/package.py 生成轻量版，加 --offline 生成自带运行时和媒体工具的便携版。
+  Windows 上也可使用 py Windows/package.py。两种构建首次都要联网获取固定版本的依赖。
+  输出为 build/视频下载器 1.8.3 Windows x64 轻量版.zip 和 build/视频下载器 1.8.3 Windows x64 便携版.zip。
 
-1.2.2 修复：粘贴抖音等平台的整段分享文字时，自动提取第一个 HTTP/HTTPS 链接，忽略前后文案、空白和包裹标点；兼容 https\:// 的转义写法。保留原有网址协议和账户信息校验。
+代码结构
 
-构建：
-1. 需要 macOS 13 或更高版本，以及 Xcode Command Line Tools。若没有编译工具，在终端运行 xcode-select --install 并按系统提示完成安装。
-2. 在此源码文件夹中打开终端，运行：bash build.sh
-   本机应用生成于 build/视频下载器.app。
-3. 要生成可分享的 Intel / Apple Silicon 通用安装包，运行：bash package.sh
-   输出 build/视频下载器 1.5.0 安装包.zip。
-4. Windows x64 便携版使用 .NET 8 SDK、Python 3 和 curl 构建，可在 macOS 或 Windows 运行 python3 Windows/package.py（Windows 也可用 py Windows/package.py）。首次构建会获取并校验固定版本的组件。输出 build/视频下载器 1.5.0 Windows x64 便携版.zip。用户安装步骤见包内「使用说明.txt」。
+  Interface/ 存放两端共用的界面、插画、字体及许可。build.py 可生成单文件预览，桌面构建使用 --local-assets 按需加载资源。
+  ThemedWindow.swift 和 Windows/ThemedInterface.cs 负责界面与下载引擎之间的通信。Windows/WindowFrame.cs 处理窗口按钮、拖动和缩放。
+  DownloadInterface.swift、Windows/MainWindow.cs 和 Windows/PlatformsForm.cs 提供基础界面和平台查询。
+  VideoDownloader.swift 和 Windows/DownloadEngine.cs 处理链接、画质、MP4 转码、X 动图及文件保存。两端的 TransferControl 处理下载进度和任务控制。
+  Language.swift、Windows/Language.cs 和 Resources/English.json 负责本地化。Resources/PiCode.* 和 PiCode-*.png 用于图标及字标。
+  BrowserCookies.swift、download-plugins/ 和 egolite-plugins/ 处理 Mac 浏览器登录状态与站点适配。
+  WeChatService.swift 保留视频号服务源码。当前版本隐藏入口，安装包不包含该组件。
 
-安装和使用：
-解压生成的安装包，运行其中的「双击安装.command」。安装脚本会检查 yt-dlp 和 FFmpeg，并按需安装依赖、下载微信组件、生成接收机器自己的证书。
-已有 Homebrew 时也可先运行：brew install yt-dlp ffmpeg
-应用中粘贴链接或整段分享文字后点击下载，会自动读取系统默认浏览器的 Cookie；操作系统可能要求在本机确认钥匙串授权。
+Windows 轻量版
 
-文件说明：
-DownloadInterface.swift：原生界面、深浅主题与下载位置选择。
-Resources/PingCodeAI.png 与 Resources/PingCodeAI-Light.png：深色和浅色品牌标识。
-VideoDownloader.swift：链接下载状态、yt-dlp 调用和 MP4 播放兼容处理。
-BrowserCookies.swift：默认浏览器识别与 Cookie 来源。
-WeChatService.swift：微信视频号后台服务。
-download-plugins/：抖音请求签名及分离音轨处理。
-egolite-plugins/：ego lite 的 macOS 钥匙串适配。
-build.sh / package.sh / install.command：构建、打包和安装。
-check*：下载、Cookie、抖音及微信服务检查脚本。
+  Windows/Bootstrap/ 使用 .NET Framework 4.7.2 启动，检查 .NET 8 桌面运行时、窗口组件、下载工具和 WebView2。
+  Windows/light.py 根据构建输出生成内嵌清单，记录来源、文件路径、分段范围和 SHA-256。更新依赖时需要同步检查清单和第三方组件说明。
+  启动器将已校验的组件放在 %LOCALAPPDATA%\PingCodeVideoDownloader\Runtime。下载工具路径和 .NET 运行时路径仅传给应用进程。
+  Windows/manifest-tool.py 在非 Windows 系统上校验和传递 Windows App SDK 生成的窗口清单。
 
-链接与下载回归检查（先构建）：
-python3 check-links.py
-python3 check.py
-check-links.py 不联网；check.py 只访问本机生成的测试视频，检查分享文字下载、MP4 转换、文件重名和临时目录清理。
+回归检查
 
-此包不含 build 目录、浏览器数据、账户 Cookie、私钥或个人视频。
-SHA256SUMS 列出了包内每个源码文件的校验值；在解压目录可运行 shasum -a 256 -c SHA256SUMS 检查。
+  在 macOS 上构建后执行 python3 check-links.py，检查网址和分享文字提取。
+  执行 python3 check.py，使用本机生成的测试视频检查 MP4 转换、无声视频、画质、重名保存和临时目录清理。
+  可选联网检查用 python3 check-gif.py "公开的 X 动图链接"，验证循环、大小限制、帧解码、画质覆盖和重名保存。
+  Windows 分别检查全新环境、已有组件、下载取消与重试、损坏组件修复和断网重启。便携版完整解压后应能离线打开。
+  两端均需检查双主题、中英文、系统窗口按钮、画质选择、平台列表、暂停继续、MP4 和 X 动图。
+
+校验
+
+  在源码目录运行 shasum -a 256 -c SHA256SUMS 可核对源码文件。
+  发布页的 SHA256SUMS.txt 对应三个成品 ZIP。请在下载文件所在目录核对所选包的哈希值。

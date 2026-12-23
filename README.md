@@ -1,50 +1,59 @@
-# 视频下载器
+# PiCode Video Downloader · 视频下载器
 
-粘贴视频链接或整段分享文字，选择保存位置，即可将视频下载为 MP4。提供原生 macOS 和 Windows 界面，也可从桌面微信下载视频号作品。
+粘贴链接或分享文字，把视频保存为 MP4。遇到 X 上的动图，会自动导出小于 5 MB 的循环 GIF。
 
-## 下载安装
+Paste a link or shared text to save videos as MP4. Animated GIFs from X are exported as looping GIFs under 5 MB.
 
-| 系统 | 下载 | 安装方式 |
+## 下载安装 · Downloads
+
+| 系统 | 直接下载 ZIP | 安装方法 |
 | --- | --- | --- |
-| Windows 10 / 11，x64 | [下载 Windows 便携版 · 1.5.0](https://github.com/chosetop/video-downloader/releases/download/v1.5.0/VideoDownloader-Windows-x64.zip) | 完整解压，双击 `VideoDownloader.exe`。主程序和 `tools` 文件夹需放在一起。 |
-| macOS 13 及以上，Apple Silicon 或 Intel | [下载 Mac 通用安装包 · 1.5.0](https://github.com/chosetop/video-downloader/releases/download/v1.5.0/VideoDownloader-macOS-universal.zip) | 解压后双击「双击安装.command」，待终端显示「安装完成」，从提示的位置打开「视频下载器」。 |
+| macOS 13+ · Apple Silicon / Intel | [Mac 通用版 · 1.8.2](https://github.com/chosetop/video-downloader/releases/latest/download/VideoDownloader-macOS-universal.zip) | 完整解压，双击 `Install 安装.command`，完成后打开「视频下载器」。 |
+| Windows 10 1809+ / 11 · x64 | [Windows 轻量版 · 1.8.3](https://github.com/chosetop/video-downloader/releases/latest/download/VideoDownloader-Windows-x64.zip) | **推荐**。解压后双击 `VideoDownloader.exe`，首次启动自动补齐依赖。 |
+| Windows 10 1809+ / 11 · x64 | [Windows 离线便携版 · 1.8.3](https://github.com/chosetop/video-downloader/releases/latest/download/VideoDownloader-Windows-x64-Offline.zip) | 已含运行库和下载工具。完整解压，保留 `tools` 文件夹，双击 `VideoDownloader.exe`。 |
 
-Windows 包已包含 .NET 运行时、yt-dlp、FFmpeg、ffprobe、Deno 和微信视频号组件。Mac 初次安装需要联网。脚本会检查 yt-dlp 和 FFmpeg，并下载微信组件。macOS 13 或 14 用户如尚未安装 Homebrew，需先自行准备 yt-dlp、ffmpeg 和 ffprobe，安装脚本会从 `/opt/homebrew/bin` 或 `/usr/local/bin` 查找它们。
+[发布说明](https://github.com/chosetop/video-downloader/releases/latest) · [下载 SHA-256 校验文件](https://github.com/chosetop/video-downloader/releases/latest/download/SHA256SUMS.txt)
 
-其他版本和安装包的 SHA-256 校验文件见 [GitHub Releases](https://github.com/chosetop/video-downloader/releases)。
+**Mac** 安装脚本会检查 yt-dlp、FFmpeg 和 ffprobe，按需联网安装。macOS 13 或 14 如未安装 Homebrew，请先准备好这三个工具。更新前请退出旧版。
 
-## 下载视频
+**Windows** 轻量版约 1.7 MB。已有 WebView2、其余组件都缺少时，首次启动通常还需下载约 230 MB。已就绪的组件会复用，中断后重新打开即可。旧便携版的 `tools` 文件夹可放在 EXE 旁。双主题使用 [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)，缺少时轻量版会尝试安装。无法安装时仍可用基础界面下载。
 
-1. 在「链接下载」粘贴网址或分享文字。
-2. 选择画质。默认按分辨率优先选最高可用画质，也可以选 1080p 或 720p。缺少所选档位时会提示。
-3. 点击「开始下载」。点击「更改…」可以选择并记住保存位置。「支持平台」可按名称搜索。
+<details>
+<summary>Installation in English</summary>
 
-窗口右上角的日月按钮可切换浅色和深色。初次启动跟随系统，手动选择后会记住。
+- **Mac** — Unzip the universal package and double-click `Install 安装.command`. Quit the previous version before updating. On macOS 13 or 14 without Homebrew, install yt-dlp, ffmpeg and ffprobe first.
+- **Windows** — Extract the ZIP and open `VideoDownloader.exe`. The small download checks for installed tools and fetches missing components on first launch. To install without an internet connection, choose the offline ZIP and keep the `tools` folder beside the EXE. Both themes use WebView2.
+- **Language** — Open Settings to switch between English and Chinese. The app remembers your choice.
 
-**需要登录的视频**　请先用自己的账号在浏览器中确认视频可以播放。Windows 默认先匿名下载，网站提示需要登录时，会使用系统默认浏览器的登录状态重试一次。如果读取失败，可从「登录」菜单选择其他已登录的浏览器或本站的 Netscape 格式 `cookies.txt`。Mac 会使用受支持的系统默认浏览器，系统可能提示确认钥匙串访问。
+</details>
 
-**微信视频号**　打开「微信视频号」，启动服务或组件，再从桌面微信打开目标视频。组件会用到本机代理，首次使用可能提示授权证书或管理员权限。下载结束后，在 Mac 应用内停止服务，Windows 用户在组件窗口按 `Ctrl+C` 退出。
+## 使用方法
 
-## 开源项目与第三方组件
+1. 粘贴链接、分享文字，或把网址拖进窗口。点「支持平台」可以搜索站点。
+2. 选择保存文件夹和画质。默认使用最高可用画质，也可以选 1080p 或 720p。画质选项只影响普通视频。
+3. 点击「开始下载」或按回车。下载中可以暂停、继续或取消。完成后点文件夹图标即可定位文件。
 
-感谢以下项目的作者和维护者。表中的固定版本对应本次 Windows 便携版，Mac 上的 yt-dlp 和 FFmpeg 使用本机安装的版本。
+**动图** 支持 X 帖子链接和以 `/video/1` 结尾的分享链接。优先保留原尺寸和帧率，超过大小限制时先减少颜色，再按比例缩小。
 
-| 项目 | 在下载器中的用途 | 许可与发行说明 |
-| --- | --- | --- |
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | 解析作品链接、列出支持的平台、下载音视频并使用浏览器登录状态 | 项目源码采用 Unlicense。Windows 随附 2026.11.23 官方可执行文件，组合发行物采用 GPLv3+。 |
-| [FFmpeg](https://ffmpeg.org/)（含 ffprobe） | ffprobe 检查音视频编码，FFmpeg 合并音轨并按需转换为 MP4 | Windows 随附 9.1 的 Gyan essentials 构建，该构建采用 GPLv3。 |
-| [wx_channels_download](https://github.com/ltaoo/wx_channels_download)（ltaoo） | 提供桌面微信视频号下载服务 | 两端使用 v261106。采用 MIT 附 Commons Clause。收费产品或服务若全部或实质上依赖该组件提供价值，须向原作者取得单独许可。 |
-| [Deno](https://github.com/denoland/deno) | 为 Windows 版 yt-dlp 提供 JavaScript 运行环境 | 随附 2.9.8，MIT。 |
-| [.NET Runtime](https://github.com/dotnet/runtime) 和 [Windows Forms](https://github.com/dotnet/winforms) | 运行 Windows 桌面应用并显示原生界面 | Windows 便携版随附 .NET 8 桌面运行时，主项目采用 MIT，第三方依赖另有声明。 |
-| [Homebrew](https://github.com/Homebrew/brew) | Mac 安装脚本按需调用它安装 yt-dlp 和 FFmpeg | 包管理器采用 BSD-2-Clause。 |
+**主题** 默认是「猫咪快递」，可把邮票拖给猫咪开始下载。切换到「液态玻璃」后，点击或下拉蓝色箭头即可下载。右上角「设置」可以切换主题、中英文和深浅色。Mac 按 `⌘ Shift T`、Windows 按 `Ctrl Shift T` 可在下载中切换主题。
 
-Mac 版抖音解析插件的请求签名实现参考了 viking1304 提交的 [yt-dlp PR #17826](https://github.com/yt-dlp/yt-dlp/pull/17826)。
-
-Windows 便携包的 `licenses/` 目录附有许可证、第三方声明和构建信息。各组件对应版本的源码及发行链接见[第三方组件说明](Windows/第三方组件.txt)。
+**需要登录时** 请先在自己的浏览器中登录目标网站，并确认可以播放。Mac 会先匿名尝试下载公开的 X 帖子，需要时再读取受支持的默认浏览器登录状态。Windows 可自动重试，也可以指定浏览器或选择本站的 Netscape 格式 `cookies.txt`。请勿分享 Cookie 文件。
 
 ## 从源码构建
 
-- **macOS** 需要 Xcode Command Line Tools。在项目根目录运行 `bash build.sh` 生成本机应用，或运行 `bash package.sh` 打包 Intel 和 Apple Silicon 通用版。
-- **Windows x64** 需要 .NET 8 SDK、Python 3 和 curl。在项目根目录运行 `python3 Windows/package.py`（Windows 也可运行 `py Windows/package.py`）。脚本会下载并校验固定版本的组件，再生成便携包。
+在项目根目录执行下列命令，产物位于 `build/`。详细的构建环境、源码结构和回归检查见[源码说明](源码说明.txt)。
 
-构建产物在 `build/`。回归检查方法见[源码说明](源码说明.txt)。
+| 目标 | 命令 |
+| --- | --- |
+| Mac 本机应用 | `bash build.sh` |
+| Mac 通用安装包 | `bash package.sh` |
+| Windows x64 轻量版 | `python3 Windows/package.py` |
+| Windows x64 离线便携版 | `python3 Windows/package.py --offline` |
+
+## 第三方组件与致谢
+
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) 负责解析链接和下载，[FFmpeg](https://ffmpeg.org/) 与 ffprobe 负责媒体检查、音视频合并和转换。[Deno](https://github.com/denoland/deno) 为 Windows 版提供 JavaScript 运行环境。
+- Windows 应用使用 [.NET](https://github.com/dotnet/runtime)、[Windows Forms](https://github.com/dotnet/winforms)、[Windows App SDK](https://github.com/microsoft/WindowsAppSDK) 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。Mac 安装脚本按需使用 [Homebrew](https://github.com/Homebrew/brew)。
+- Mac 版抖音解析插件的请求签名实现参考了 viking1304 提交的 [yt-dlp PR #17826](https://github.com/yt-dlp/yt-dlp/pull/17826)。
+
+[Windows 组件版本、源码与许可](Windows/第三方组件.txt) · [Lucide 图标及 DM Sans、Nunito、Fredoka 字体许可](Interface/Notices.txt)。Windows 安装包内的 `licenses/` 也附有许可证、第三方声明和构建信息。
