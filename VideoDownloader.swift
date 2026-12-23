@@ -94,7 +94,7 @@ enum Downloader {
     }
 
     static func download(_ url: URL, to directory: URL, cookies: BrowserCookies = .none,
-                         quality: DownloadQuality = .highest) throws -> URL {
+                         quality: DownloadQuality = .highest, control: TransferControl? = nil) throws -> URL {
         let files = FileManager.default
         let ytDlp = try tool("yt-dlp")
         let ffmpeg = try tool("ffmpeg")
@@ -114,16 +114,22 @@ enum Downloader {
         let manifest = staging.appendingPathComponent("result.jsonl")
         func fetch(_ source: BrowserCookies) throws {
             let cookieArguments = try source.arguments()
+            let progress = control == nil ? ["--no-progress"] : [
+                "--newline", "--progress", "--progress-delta", "0.2",
+                "--progress-template", "download:PCDL:%(progress._percent_str)s",
+                "--print", "before_dl:PCINFO:%(title)j", "--print", "post_process:PCMERGE"
+            ]
             _ = try run(ytDlp, [
                 "--ignore-config", "--no-playlist", "--playlist-items", "1",
-                "--no-simulate", "--no-progress", "--no-color", "--no-mtime",
+                "--no-simulate", "--no-color", "--no-mtime",
                 "--socket-timeout", "20", "--ffmpeg-location", ffmpeg.path,
                 "--format", format, "--format-sort-force",
                 "--format-sort", "res,quality,lang,fps,hdr:12,vcodec:h264,acodec:aac",
                 "-P", staging.path,
                 "-o", "%(title).140B [%(id).40B].%(ext)s",
                 "--print-to-file", "after_move:%(.{filepath,url})j", manifest.path,
-            ] + cookieArguments + ["--plugin-dirs", plugins.path, "--", downloadURL(url).absoluteString])
+             ] + progress + cookieArguments + ["--plugin-dirs", plugins.path, "--", downloadURL(url).absoluteString],
+                control: control, listen: true)
         }
         do {
             // Public posts work without opening the browser keychain.
@@ -132,6 +138,7 @@ enum Downloader {
                 catch let error as DownloadFailure where
                     ["login", "log in", "sign in", "authentication", "--cookies", "http error 401"]
                         .contains(where: { error.message.lowercased().contains($0) }) {
+                    control?.report("auth")
                     try fetch(cookies)
                 }
             } else {
@@ -156,10 +163,11 @@ enum Downloader {
             throw DownloadFailure(message: tr("下载结果的文件路径无效。"))
         }
 
+        control?.report("check")
         let metadata = try run(ffprobe, [
             "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,width,height",
             "-of", "json", input.path,
-        ])
+        ], control: control)
         let media = try JSONDecoder().decode(Media.self, from: metadata)
         guard let video = media.streams.first(where: { $0.codec_type == "video" }) else {
             throw DownloadFailure(message: tr("这个链接只提供了音频，找不到视频画面。"))
@@ -173,8 +181,11 @@ enum Downloader {
         let compatibleAudio = audio == nil || audio?.codec_name == "aac"
         var result = input
         if isGIF {
-            result = try makeGIF(input, ffmpeg: ffmpeg, longEdge: max(video.width ?? 0, video.height ?? 0))
+            control?.report("gif")
+            result = try makeGIF(input, ffmpeg: ffmpeg, longEdge: max(video.width ?? 0, video.height ?? 0),
+                                 control: control)
         } else if !compatibleVideo || !compatibleAudio || input.pathExtension.lowercased() != "mp4" {
+            control?.report("convert")
             result = staging.appendingPathComponent("converted-\(UUID().uuidString).mp4")
             var arguments = ["-v", "error", "-nostdin", "-xerror", "-i", input.path,
                              "-map", "0:v:0", "-map", "0:a:0?"]
@@ -183,9 +194,18 @@ enum Downloader {
                 : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                    "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]
             arguments += compatibleAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k"]
-            _ = try run(ffmpeg, arguments + ["-movflags", "+faststart", result.path])
+            _ = try run(ffmpeg, arguments + ["-movflags", "+faststart", result.path], control: control)
         }
 
+        if let control {
+            // Read only the locally produced video. A missing preview must not fail the download.
+            if let jpeg = try? run(ffmpeg, [
+                "-nostdin", "-v", "error", "-i", result.path, "-frames:v", "1",
+                "-vf", "scale=640:400:force_original_aspect_ratio=decrease", "-q:v", "3",
+                "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"
+            ], control: control) { control.preview(jpeg) }
+            try control.beginCommit()
+        }
         let name = input.deletingPathExtension().lastPathComponent
         let ext = isGIF ? "gif" : "mp4"
         var suffix = 1
@@ -201,7 +221,7 @@ enum Downloader {
         }
     }
 
-    static func makeGIF(_ input: URL, ffmpeg: URL, longEdge: Int) throws -> URL {
+    static func makeGIF(_ input: URL, ffmpeg: URL, longEdge: Int, control: TransferControl? = nil) throws -> URL {
         let limit = 5_000_000
         let staging = input.deletingLastPathComponent()
         let palette = staging.appendingPathComponent("palette.png")
@@ -214,10 +234,10 @@ enum Downloader {
                 : "scale=\(edge):\(edge):force_original_aspect_ratio=decrease:flags=lanczos"
             // Separate passes avoid buffering every decoded frame while building the palette.
             _ = try run(ffmpeg, args + ["-vf", "\(filter),palettegen=max_colors=\(colors)",
-                                         "-frames:v", "1", palette.path])
+                                         "-frames:v", "1", palette.path], control: control)
             _ = try run(ffmpeg, args + ["-i", palette.path, "-filter_complex",
                 "[0:v:0]\(filter)[v];[v][1:v]paletteuse=dither=none:diff_mode=rectangle",
-                "-loop", "0", output.path])
+                "-loop", "0", output.path], control: control)
             guard let bytes = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes > 0 else {
                 throw DownloadFailure(message: tr("GIF 转换失败，未生成有效文件。"))
             }
@@ -250,7 +270,8 @@ enum Downloader {
         throw DownloadFailure(message: tr("找不到 {0}。请在终端运行 brew install yt-dlp ffmpeg 后重试。", name))
     }
 
-    private static func run(_ executable: URL, _ arguments: [String]) throws -> Data {
+    private static func run(_ executable: URL, _ arguments: [String],
+                            control: TransferControl? = nil, listen: Bool = false) throws -> Data {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = executable
@@ -263,9 +284,27 @@ enum Downloader {
         process.standardOutput = pipe
         process.standardError = pipe
         process.standardInput = FileHandle.nullDevice
-        try process.run()
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        if let control { try control.launch(process) } else { try process.run() }
+        var output = Data()
+        if let control, listen {
+            var pending = Data()
+            while true {
+                let block = pipe.fileHandleForReading.availableData
+                if block.isEmpty { break }
+                output.append(block)
+                if output.count > 65536 { output = Data(output.suffix(65536)) }
+                pending.append(block)
+                while let newline = pending.firstIndex(of: 10) {
+                    control.processLine(Data(pending[..<newline]))
+                    pending.removeSubrange(...newline)
+                }
+                if pending.count > 65536 { pending = Data() }
+            }
+        } else {
+            output = pipe.fileHandleForReading.readDataToEndOfFile()
+        }
         process.waitUntilExit()
+        try control?.finishProcess()
         guard process.terminationStatus == 0 else {
             let text = String(decoding: output, as: UTF8.self)
             if text.contains("find-generic-password failed") || text.contains("no key found") {

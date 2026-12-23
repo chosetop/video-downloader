@@ -12,7 +12,7 @@ if [[ -z ${SDKROOT:-} && -d "$developer_dir/SDKs/MacOSX.sdk" ]]; then
 fi
 
 build_binary() {
-  swiftc -parse-as-library -O -target "$1-apple-macosx13.0" VideoDownloader.swift Language.swift BrowserCookies.swift WeChatService.swift DownloadInterface.swift -o "$2"
+  swiftc -parse-as-library -O -target "$1-apple-macosx13.0" VideoDownloader.swift Language.swift BrowserCookies.swift WeChatService.swift DownloadInterface.swift TransferControl.swift -o "$2"
 }
 
 binary="$app/Contents/MacOS/VideoDownloader"
