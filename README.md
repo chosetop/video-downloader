@@ -6,22 +6,25 @@ Paste a link or shared text to save videos as MP4. Animated GIFs from X are expo
 
 ## 下载安装 · Downloads
 
-| 系统 | 直接下载 ZIP | 安装方法 |
+| 系统 | 直接下载 | 安装方法 |
 | --- | --- | --- |
-| macOS 13+ · Apple Silicon / Intel | [Mac 通用版 · 1.8.2](https://github.com/chosetop/video-downloader/releases/latest/download/VideoDownloader-macOS-universal.zip) | 完整解压，双击 `Install 安装.command`，完成后打开「视频下载器」。 |
+| macOS 13+ · Apple Silicon / Intel | [Mac 通用版 DMG · 1.8.2](https://github.com/chosetop/video-downloader/releases/latest/download/VideoDownloader-macOS-universal.dmg) | **推荐**。打开 DMG，首次安装双击黄色包裹 `Install 安装`。已装好依赖可直接把应用拖入「应用程序」。 |
+| macOS 13+ · Apple Silicon / Intel | [Mac 通用版 ZIP · 1.8.2](https://github.com/chosetop/video-downloader/releases/latest/download/VideoDownloader-macOS-universal.zip) | 完整解压，双击 `Install 安装.command`。 |
 | Windows 10 1809+ / 11 · x64 | [Windows 轻量版 · 1.8.3](https://github.com/chosetop/video-downloader/releases/latest/download/VideoDownloader-Windows-x64.zip) | **推荐**。解压后双击 `VideoDownloader.exe`，首次启动自动补齐依赖。 |
 | Windows 10 1809+ / 11 · x64 | [Windows 离线便携版 · 1.8.3](https://github.com/chosetop/video-downloader/releases/latest/download/VideoDownloader-Windows-x64-Offline.zip) | 已含运行库和下载工具。完整解压，保留 `tools` 文件夹，双击 `VideoDownloader.exe`。 |
 
 [发布说明](https://github.com/chosetop/video-downloader/releases/latest) · [下载 SHA-256 校验文件](https://github.com/chosetop/video-downloader/releases/latest/download/SHA256SUMS.txt)
 
-**Mac** 安装脚本会检查 yt-dlp、FFmpeg 和 ffprobe，按需联网安装。macOS 13 或 14 如未安装 Homebrew，请先准备好这三个工具。更新前请退出旧版。
+**Mac** 两个安装包内的应用相同，任选其一。更新前请退出旧版。首次使用建议运行安装脚本，它会检查 yt-dlp、FFmpeg 和 ffprobe，按需联网安装。macOS 13 或 14 如未安装 Homebrew，请先准备好这三个工具。安装完成后推出 DMG，从「应用程序」打开「视频下载器」。
+
+Mac 版尚未通过 Apple 公证。可以用上方的 SHA-256 文件核对下载内容。
 
 **Windows** 轻量版约 1.7 MB。已有 WebView2、其余组件都缺少时，首次启动通常还需下载约 230 MB。已就绪的组件会复用，中断后重新打开即可。旧便携版的 `tools` 文件夹可放在 EXE 旁。双主题使用 [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)，缺少时轻量版会尝试安装。无法安装时仍可用基础界面下载。
 
 <details>
 <summary>Installation in English</summary>
 
-- **Mac** — Unzip the universal package and double-click `Install 安装.command`. Quit the previous version before updating. On macOS 13 or 14 without Homebrew, install yt-dlp, ffmpeg and ffprobe first.
+- **Mac** — Open the DMG. On first install, double-click the yellow `Install 安装` icon to set up the app and tools. If the tools are already installed, drag Video Downloader to Applications. Eject the disk image when done. For the ZIP, extract it and run `Install 安装.command`. Quit the old version before updating. On macOS 13 or 14 without Homebrew, install yt-dlp, ffmpeg and ffprobe first. The Mac build is not notarized by Apple.
 - **Windows** — Extract the ZIP and open `VideoDownloader.exe`. The small download checks for installed tools and fetches missing components on first launch. To install without an internet connection, choose the offline ZIP and keep the `tools` folder beside the EXE. Both themes use WebView2.
 - **Language** — Open Settings to switch between English and Chinese. The app remembers your choice.
 
@@ -46,7 +49,8 @@ Paste a link or shared text to save videos as MP4. Animated GIFs from X are expo
 | 目标 | 命令 |
 | --- | --- |
 | Mac 本机应用 | `bash build.sh` |
-| Mac 通用安装包 | `bash package.sh` |
+| Mac 通用 DMG | `bash package.sh --dmg`（构建时需安装 `dmgbuild==2.0.0`） |
+| Mac 通用 ZIP | `bash package.sh` |
 | Windows x64 轻量版 | `python3 Windows/package.py` |
 | Windows x64 离线便携版 | `python3 Windows/package.py --offline` |
 

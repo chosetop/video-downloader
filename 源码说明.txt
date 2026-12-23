@@ -1,14 +1,16 @@
 PiCode 视频下载器开发说明
 macOS 1.8.2（构建 18） · Windows 1.8.3
 
-安装成品请使用 README 中的 ZIP 下载链接。GitHub 自动生成的 Source code 压缩包只包含源码。
+安装成品请使用 README 中的 DMG 或 ZIP 下载链接。GitHub 自动生成的 Source code 压缩包只包含源码。
 
 构建
 
 macOS
   需要 macOS 13 或更高版本、Xcode Command Line Tools 和 Python 3。
-  在项目根目录运行 bash build.sh 生成本机应用，或运行 bash package.sh 生成 Intel 与 Apple Silicon 通用安装包。
-  本机应用位于 build/视频下载器.app，安装包为 build/视频下载器 1.8.2 安装包.zip。
+  运行 bash build.sh 生成 build/视频下载器.app。运行 bash package.sh 生成 Intel 与 Apple Silicon 通用 ZIP。
+  生成 DMG 时，在 Python 3.11 或更高版本的虚拟环境中运行 python3 -m pip install dmgbuild==2.0.0，再执行 bash package.sh --dmg。
+  两种安装包均在 build/ 目录中，版本号来自应用的 Info.plist。dmgbuild 只用于制作磁盘映像。
+  macOS/Installer.swift 绘制双语安装提示和邮票图标。macOS/dmg.py 创建只读映像，添加「应用程序」快捷方式和安装脚本。
 
 Windows x64
   可以在 Windows 或 macOS 上构建。需要 .NET 8 SDK、Python 3 和 curl。
@@ -35,6 +37,7 @@ Windows 轻量版
 
 回归检查
 
+  发布前运行 hdiutil verify 校验 DMG。挂载后核对 Finder 布局、应用签名和两种架构，在隔离目录验证拖放安装和安装脚本，推出映像后测试下载。
   在 macOS 上构建后执行 python3 check-links.py，检查网址和分享文字提取。
   执行 python3 check.py，使用本机生成的测试视频检查 MP4 转换、无声视频、画质、重名保存和临时目录清理。
   可选联网检查用 python3 check-gif.py "公开的 X 动图链接"，验证循环、大小限制、帧解码、画质覆盖和重名保存。
@@ -44,4 +47,4 @@ Windows 轻量版
 校验
 
   在源码目录运行 shasum -a 256 -c SHA256SUMS 可核对源码文件。
-  发布页的 SHA256SUMS.txt 对应三个成品 ZIP。请在下载文件所在目录核对所选包的哈希值。
+  发布页的 SHA256SUMS.txt 对应 Mac DMG 和三个 ZIP。请在下载文件所在目录核对所选包的哈希值。
