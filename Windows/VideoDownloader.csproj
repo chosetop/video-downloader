@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
+    <WindowsSdkPackageVersion>10.0.17763.56</WindowsSdkPackageVersion>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -15,7 +16,7 @@
     <ApplicationIcon>../Resources/PiCode.ico</ApplicationIcon>
     <Product>PiCode Video Downloader</Product>
     <AssemblyName>VideoDownloader</AssemblyName>
-    <Version>1.8.2</Version>
+    <Version>1.8.3</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <DebugType>none</DebugType>
@@ -23,6 +24,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Bootstrap/**/*.cs" />
     <EmbeddedResource Include="../Interface/*.webp;../Interface/*.woff2" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../Resources/PiCode-light.png" LogicalName="PiCode-light.png" />
     <EmbeddedResource Include="../Resources/PiCode-dark.png" LogicalName="PiCode-dark.png" />

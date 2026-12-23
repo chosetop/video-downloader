@@ -1,4 +1,5 @@
-"""Publish a self-contained Windows x64 ZIP. Build prerequisites: .NET 8, Python 3, curl."""
+"""Build Windows x64. Default: online setup. --offline: self-contained ZIP."""
+import argparse
 import hashlib
 import json
 import os
@@ -13,7 +14,6 @@ import zipfile
 
 source = Path(__file__).resolve().parent
 version = ET.parse(source / "VideoDownloader.csproj").findtext("PropertyGroup/Version")
-archive = source.parent / "build" / f"视频下载器 {version} Windows x64 便携版.zip"
 cache = Path(os.environ.get("VIDEO_DOWNLOADER_ASSET_CACHE", Path.home() / ".cache" / "VideoDownloader" / "windows-x64"))
 
 # Pinned upstream release files. Map only the archive members used by this app.
@@ -50,7 +50,7 @@ def fetch(name, url, expected):
         return cached
     with tempfile.TemporaryDirectory(dir=cache) as staging:
         download = Path(staging) / name
-        subprocess.run(["curl", "--fail", "--location", "--retry", "3", "--connect-timeout", "20",
+        subprocess.run(["curl", "--fail", "--location", "--proto", "=https", "--retry", "3", "--retry-all-errors", "--connect-timeout", "20",
                         "--max-time", "900", "--output", str(download), url], check=True)
         if digest(download) != expected:
             raise ValueError(f"{name}: release SHA-256 mismatch")
@@ -58,8 +58,7 @@ def fetch(name, url, expected):
     return cached
 
 
-def add_runtime_notices(root, artifacts):
-    restore = json.loads(next(artifacts.rglob("project.assets.json")).read_text(encoding="utf-8-sig"))
+def add_runtime_notices(root, restore):
     framework = next(iter(restore["project"]["frameworks"].values()))
     # Base contains the shared license and notices for the Windows App SDK components.
     for package, directory, license_name in (
@@ -73,7 +72,7 @@ def add_runtime_notices(root, artifacts):
         shutil.copyfile(folder / license_name, output / "LICENSE.txt")
         shutil.copyfile(folder / "NOTICE.txt", output / "NOTICE.txt")
     shutil.copyfile(source.parent / "Interface" / "Notices.txt", root / "licenses" / "Interface.txt")
-    for dep in framework["downloadDependencies"]:
+    for dep in framework.get("downloadDependencies", []):
         name = dep["name"].lower()
         if name not in ("microsoft.netcore.app.runtime.win-x64", "microsoft.windowsdesktop.app.runtime.win-x64"):
             continue
@@ -96,38 +95,57 @@ def check_windows_x64(path):
             raise ValueError(f"{path.name}: expected x64 PE executable")
 
 
-def build():
+def build(offline=False):
+    edition = "便携版" if offline else "轻量版"
+    archive = source.parent / "build" / f"视频下载器 {version} Windows x64 {edition}.zip"
+    dotnet = os.environ.get("DOTNET", "dotnet")
     cache.mkdir(parents=True, exist_ok=True)
     archive.parent.mkdir(exist_ok=True)
     # Same-volume staging keeps a previously published ZIP usable on build failure.
     with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
         scratch = Path(temp)
-        root = scratch / "publish"
+        root = scratch / "release"
+        root.mkdir()
+        publish = root if offline else scratch / "publish"
         artifacts = scratch / "artifacts"
-        subprocess.run([os.environ.get("DOTNET", "dotnet"), "publish", str(source / "VideoDownloader.csproj"),
-                        f"-p:InterfacePython={sys.executable}", "-c", "Release", "-r", "win-x64", "--artifacts-path", str(artifacts), "-o", str(root)], check=True)
+        options = [] if offline else ["-p:PublishSingleFile=false", "-p:SelfContained=false",
+                                       "-p:IncludeNativeLibrariesForSelfExtract=false",
+                                       "-p:IncludeAllContentForSelfExtract=false"]
+        subprocess.run([dotnet, "publish", str(source / "VideoDownloader.csproj"),
+                        f"-p:InterfacePython={sys.executable}", "-c", "Release", "-r", "win-x64",
+                        "--artifacts-path", str(artifacts), "-o", str(publish), *options], check=True)
+        check_windows_x64(publish / "VideoDownloader.exe")
+        restore = json.loads(next(artifacts.rglob("project.assets.json")).read_text(encoding="utf-8-sig"))
+        add_runtime_notices(root, restore)
+        media = []
         for name, url, checksum, members in assets:
             payload = fetch(name, url, checksum)
-            if None in members:
-                target = root / members[None]
+            if any(value.startswith("tools/") for value in members.values()):
+                media.append((url, payload, members))
+            for member, relative in members.items():
+                if not offline and relative.startswith("tools/"):
+                    continue
+                target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(payload, target)
-            else:
-                with zipfile.ZipFile(payload) as upstream:
-                    for member, relative in members.items():
-                        target = root / relative
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        with upstream.open(member) as src, target.open("wb") as dst:
-                            shutil.copyfileobj(src, dst)
-        add_runtime_notices(root, artifacts)
+                if member is None:
+                    shutil.copyfile(payload, target)
+                else:
+                    with zipfile.ZipFile(payload) as z, z.open(member) as src, target.open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+        upstream = [(checksum, url) for _, url, checksum, _ in assets]
+        if not offline:
+            from light import build_launcher
+            upstream.extend(build_launcher(source, version, dotnet, scratch, publish, root, restore, media, fetch))
+            if (root / "tools").exists():
+                raise ValueError("The lightweight ZIP must not bundle media tools")
         shutil.copyfile(source / "使用说明.txt", root / "Readme 使用说明.txt")
         shutil.copyfile(source / "第三方组件.txt", root / "licenses" / "第三方组件.txt")
         (root / "licenses" / "upstream-sha256.txt").write_text(
-            "".join(f"{checksum}  {url}\n" for _, url, checksum, _ in assets), encoding="utf-8")
+            "".join(f"{h}  {url}\n" for h, url in dict.fromkeys(upstream)), encoding="utf-8")
         for exe in root.rglob("*.exe"):
             check_windows_x64(exe)
         staged_zip = scratch / "release.zip"
-        with zipfile.ZipFile(staged_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as package:
+        with zipfile.ZipFile(staged_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=5 if offline else 9) as package:
             for path in sorted(root.rglob("*")):
                 if path.is_file():
                     package.write(path, path.relative_to(root))
@@ -140,4 +158,6 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="bundle the runtime and tools")
+    build(parser.parse_args().offline)

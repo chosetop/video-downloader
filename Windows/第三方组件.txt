@@ -1,7 +1,9 @@
-Windows x64 便携版随附组件
+Windows x64 第三方组件
+
+下列版本用于轻量版按需获取和便携版内置组件。轻量版可复用本机兼容的工具和 .NET 8 桌面运行时。
 
 yt-dlp 2026.11.23
-本包使用上游发布的 PyInstaller Windows 可执行文件。上游说明该组合发行物采用 GPLv3+。源码本身的许可和依赖声明见 yt-dlp 子目录，GPLv3 全文见 ffmpeg/LICENSE.txt。
+默认使用上游发布的 PyInstaller Windows 可执行文件。上游说明该组合发行物采用 GPLv3+。源码本身的许可和依赖声明见 yt-dlp 子目录，GPLv3 全文见 ffmpeg/LICENSE.txt。
 发布文件与对应源码：https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23
 构建配置：https://github.com/yt-dlp/yt-dlp/tree/2026.11.23/.github/workflows
 
@@ -15,16 +17,20 @@ Deno 2.9.8
 发布文件与源码：https://github.com/denoland/deno/releases/tag/v2.9.8
 
 .NET 8 Windows Desktop 运行时
-随主程序自包含发布；运行时许可证和第三方声明在 microsoft.* 子目录中。
+轻量版在缺少兼容版本时使用微软 .NET 8.0.34 的 x64 Runtime 和 Windows Desktop Runtime ZIP。便携版自包含发布。许可和声明见 Microsoft.NETCore.App 或 microsoft.* 子目录。
 源码：https://github.com/dotnet/runtime 和 https://github.com/dotnet/winforms
 
 Microsoft Windows App SDK 2.7.2
-窗口使用 AppWindowTitleBar。随附 Foundation、InteractiveExperiences 及其公共运行库，许可和声明见 Microsoft.WindowsAppSDK 目录。
+窗口使用 AppWindowTitleBar。使用 Foundation、InteractiveExperiences 及其公共运行库，许可和声明见 Microsoft.WindowsAppSDK 目录。
 https://www.nuget.org/packages/Microsoft.WindowsAppSDK.Foundation/2.7.2
+https://www.nuget.org/packages/Microsoft.WindowsAppSDK.InteractiveExperiences/2.7.2
+https://www.nuget.org/packages/Microsoft.Windows.SDK.NET.Ref/10.0.17763.56
 Windows SDK for .NET 的许可见 https://aka.ms/WinSDKLicenseURL
 
 Microsoft WebView2 SDK 1.0.4402.50
-双主题界面使用系统安装的 WebView2 Runtime。本包附 SDK 加载器及 .NET 封装，声明见 Microsoft.Web.WebView2 目录。
+双主题界面使用系统安装的 WebView2 Runtime。轻量版在缺少时使用微软的 Evergreen Bootstrapper。
+https://developer.microsoft.com/microsoft-edge/webview2/
+本包附 SDK 加载器及 .NET 封装，声明见 Microsoft.Web.WebView2 目录。
 https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
 
 Lucide 图标、DM Sans、Nunito、Fredoka 字体的许可见 Interface.txt。

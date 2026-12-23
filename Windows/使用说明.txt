@@ -1,6 +1,10 @@
-PiCode Video Downloader 1.8.2 · Windows 10 (1809+) / 11 x64
+PiCode Video Downloader 1.8.3 · Windows 10 (1809+) / 11 x64
 
-Extract the entire ZIP, then open VideoDownloader.exe. Keep the tools folder next to the app.
+Extract the ZIP and open VideoDownloader.exe. Keep this file for future launches.
+Lightweight edition (no tools folder) — On first launch, the app checks for existing components and downloads only what it needs. Allow about 230 MB on a clean PC with WebView2. The actual amount depends on installed tools and whether the server supports partial downloads. If needed, Microsoft installs WebView2 separately.
+Verified files stay in %LOCALAPPDATA%\PingCodeVideoDownloader\Runtime. If setup is interrupted, open the same EXE again. You can reuse the previous portable edition’s tools folder by putting it beside the EXE.
+Offline edition (includes tools) — Keep the entire extracted folder together.
+
 Drag the empty area at the top to move the window. Both themes keep the main view fixed and the Windows controls in the upper-right corner.
 The default is Cat Express. Open Settings to switch themes, choose light or dark mode, or change the language. Choices are remembered. Ctrl Shift T switches themes without interrupting the current task.
 Themes use Microsoft Edge WebView2 Runtime. If the app opens in basic view, install or update the runtime from https://developer.microsoft.com/microsoft-edge/webview2/ and restart the app.
@@ -12,10 +16,14 @@ In Cat Express, drag the stamp to the cat or click Download. In Liquid Glass, pu
 Auto tries public access first. If sign-in is required, the app retries with your default browser. Sign in on that site first. You can also choose another browser, select a Netscape cookies.txt file for the site, or choose No sign-in.
 See licenses for component versions, sources and license terms.
 
-视频下载器 1.8.2 · Windows 10 (1809+) / 11 x64 便携版
+视频下载器 1.8.3 · Windows 10 (1809+) / 11 x64
 
-完整解压 ZIP，然后双击 VideoDownloader.exe。请将主程序与 tools 文件夹放在一起。
-包内已附 .NET 运行时、Windows App SDK 运行库、yt-dlp、FFmpeg、ffprobe 和 Deno。
+解压 ZIP，双击 VideoDownloader.exe。以后也打开这个文件。
+轻量版（不带 tools 文件夹）会自动检查本机组件，只联网补齐缺少的部分。仅有 WebView2 的电脑首次约需 230 MB 流量，实际用量与本机环境及服务器的分段下载支持有关。缺少 WebView2 时会另外调用微软安装程序。
+校验通过的组件保存在 %LOCALAPPDATA%\PingCodeVideoDownloader\Runtime，不修改系统 PATH。安装中断后重新打开即可继续。旧便携版的 tools 文件夹放在 EXE 旁即可复用。
+便携版（带 tools 文件夹）已附运行库和下载工具，完整解压后直接打开，保留原文件夹结构。
+
+
 拖动顶部空白处可移动窗口。两套主题的主界面都固定在窗口内，右上角保留 Windows 原生窗口按钮。
 
 链接下载
