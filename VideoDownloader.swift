@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import os
 
 private struct DownloadFailure: LocalizedError {
     let message: String
@@ -11,13 +12,7 @@ enum DownloadQuality: String, CaseIterable, Sendable {
     case p1080 = "1080p"
     case p720 = "720p"
 
-    var resolution: Int? {
-        switch self {
-        case .highest: return nil
-        case .p1080: return 1080
-        case .p720: return 720
-        }
-    }
+    var resolution: Int? { Int(rawValue.dropLast()) }
 
     var format: String {
         guard let resolution else { return "bv*+ba/bv*/b" }
@@ -67,24 +62,18 @@ enum Downloader {
         let streams: [Stream]
     }
 
+    private static let sharedLink = try! NSRegularExpression(
+        pattern: #"https?://[^\s<>"“”‘’，。；！、（）【】《》「」]+"#, options: .caseInsensitive)
+
     static func webURL(_ text: String) -> URL? {
-        // Share sheets include captions and tracking text around the actual URL.
-        let text = text
-            .replacingOccurrences(of: #"https\://"#, with: "https://", options: .caseInsensitive)
-            .replacingOccurrences(of: #"http\://"#, with: "http://", options: .caseInsensitive)
-        guard let expression = try? NSRegularExpression(
-            pattern: #"https?://[^\s<>"“”‘’，。；！、（）【】《》「」]+"#, options: .caseInsensitive),
-              let match = expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+        let text = text.contains("\\") ? text.replacingOccurrences(of: #"\://"#, with: "://") : text
+        guard let match = sharedLink.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let range = Range(match.range, in: text) else { return nil }
-        var candidate = String(text[range])
-        let punctuation = CharacterSet(charactersIn: ".,;!")
-        candidate = candidate.trimmingCharacters(in: punctuation)
-        // Keep parentheses within a URL, but remove a surrounding caption's closing bracket.
-        for (opening, closing) in [("(", ")"), ("[", "]"), ("{", "}")] {
-            while candidate.hasSuffix(closing),
-                  candidate.filter({ String($0) == closing }).count > candidate.filter({ String($0) == opening }).count {
-                candidate.removeLast()
-            }
+        var candidate = text[range].trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))
+        // Count each type once. Share sheets can add many closing brackets.
+        for (open, close): (Character, Character) in [("(", ")"), ("[", "]"), ("{", "}")] where candidate.last == close {
+            var extra = candidate.reduce(0) { $0 + ($1 == close ? 1 : $1 == open ? -1 : 0) }
+            while extra > 0 && candidate.last == close { candidate.removeLast(); extra -= 1 }
         }
         guard let url = URL(string: candidate),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
@@ -153,8 +142,7 @@ enum Downloader {
             throw DownloadFailure(message: quality.unavailableMessage)
         }
 
-        guard let manifestText = try? String(contentsOf: manifest, encoding: .utf8),
-              let record = try? JSONDecoder().decode(DownloadRecord.self, from: Data(manifestText.utf8)) else {
+        guard let record = try? JSONDecoder().decode(DownloadRecord.self, from: Data(contentsOf: manifest)) else {
             throw DownloadFailure(message: tr("下载完成后没有找到视频文件。请确认链接指向一条具体作品。"))
         }
         let input = URL(fileURLWithPath: record.filepath).resolvingSymlinksInPath()
@@ -187,12 +175,19 @@ enum Downloader {
         } else if !compatibleVideo || !compatibleAudio || input.pathExtension.lowercased() != "mp4" {
             control?.report("convert")
             result = staging.appendingPathComponent("converted-\(UUID().uuidString).mp4")
-            var arguments = ["-v", "error", "-nostdin", "-xerror", "-i", input.path,
-                             "-map", "0:v:0", "-map", "0:a:0?"]
+            // Limit the frames in flight for 4K transcodes. Leave stream copies and smaller files alone.
+            let large = !compatibleVideo && max(video.width ?? 0, video.height ?? 0) >= 3840
+            var arguments = ["-v", "error", "-nostdin", "-xerror"]
+            if large { arguments += ["-threads", "4", "-filter_threads", "4"] }
+            arguments += ["-i", input.path, "-map", "0:v:0", "-map", "0:a:0?"]
             arguments += compatibleVideo
                 ? ["-c:v", "copy"]
                 : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                    "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]
+            if large {
+                let threads = min(10, ProcessInfo.processInfo.activeProcessorCount)
+                arguments += ["-x264-params", "sync-lookahead=1:threads=\(threads)"]
+            }
             arguments += compatibleAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k"]
             _ = try run(ffmpeg, arguments + ["-movflags", "+faststart", result.path], control: control)
         }
@@ -200,7 +195,7 @@ enum Downloader {
         if let control {
             // Read only the locally produced video. A missing preview must not fail the download.
             if let jpeg = try? run(ffmpeg, [
-                "-nostdin", "-v", "error", "-i", result.path, "-frames:v", "1",
+                "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1", "-i", result.path, "-frames:v", "1",
                 "-vf", "scale=640:400:force_original_aspect_ratio=decrease", "-q:v", "3",
                 "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"
             ], control: control) { control.preview(jpeg) }
@@ -226,7 +221,8 @@ enum Downloader {
         let staging = input.deletingLastPathComponent()
         let palette = staging.appendingPathComponent("palette.png")
         let output = staging.appendingPathComponent("animation.gif")
-        let args = ["-v", "error", "-nostdin", "-xerror", "-y", "-i", input.path]
+        let args = ["-v", "error", "-nostdin", "-xerror", "-y", "-threads", "1", "-filter_threads", "1",
+                    "-filter_complex_threads", "1", "-i", input.path]
         var edge = longEdge
         for attempt in 0..<9 {
             let colors = attempt == 0 ? 256 : 128
@@ -252,14 +248,23 @@ enum Downloader {
         throw DownloadFailure(message: tr("无法将这条动图压缩到 5 MB 以内。"))
     }
 
+    // Only cache a successful list, invalidate on yt-dlp updates or symlink changes.
+    private static let catalog = OSAllocatedUnfairLock(initialState: (path: "", date: Date.distantPast, items: [String]()))
+
     static func supportedExtractors() throws -> [String] {
+        let exe = try tool("yt-dlp").resolvingSymlinksInPath()
+        let modified = try? exe.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        if let hit = catalog.withLock({ $0.path == exe.path && $0.date == modified ? $0.items : nil }) { return hit }
         var args = ["--ignore-config", "--no-plugin-dirs", "--no-color"]
         if let plugins = Bundle.main.resourceURL?.appendingPathComponent("download-plugins") {
             args += ["--plugin-dirs", plugins.path]
         }
-        let output = try run(tool("yt-dlp"), args + ["--list-extractors"])
-        return String(decoding: output, as: UTF8.self).split(whereSeparator: \.isNewline)
+        let output = try run(exe, args + ["--list-extractors"])
+        let items = String(decoding: output, as: UTF8.self).split(whereSeparator: \.isNewline)
             .map(String.init).filter { $0 != "generic" && !$0.hasPrefix("WARNING:") && !$0.contains("(CURRENTLY BROKEN)") }
+        let names = Set(items).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        if let modified, !names.isEmpty { catalog.withLock { $0 = (exe.path, modified, names) } }
+        return names
     }
 
     private static func tool(_ name: String) throws -> URL {
@@ -310,42 +315,11 @@ enum Downloader {
             if text.contains("find-generic-password failed") || text.contains("no key found") {
                 throw DownloadFailure(message: tr("未能获得浏览器 Cookie 的解密权限。请在本机的钥匙串弹窗中允许访问后重新下载。"))
             }
-            let lines = String(decoding: output, as: UTF8.self).split(whereSeparator: \.isNewline)
+            let lines = text.split(whereSeparator: \.isNewline)
             let reason = lines.last(where: { $0.hasPrefix("ERROR:") }) ?? lines.last
             throw DownloadFailure(message: reason.map(String.init) ?? tr("{0} 运行失败。", executable.lastPathComponent))
         }
         return output
-    }
-}
-
-@MainActor
-final class LinkDownload: ObservableObject {
-    @Published var link = ""
-    @Published var quality = DownloadQuality.highest
-    @Published var downloading = false
-    @Published var savedFile: URL?
-    @Published var failure: String?
-
-    func start(in directory: URL) {
-        guard !downloading else { return }
-        savedFile = nil
-        guard let url = Downloader.webURL(link) else {
-            failure = tr("未找到视频链接，请粘贴 http:// 或 https:// 链接，或包含链接的分享文字。")
-            return
-        }
-        failure = nil
-        downloading = true
-        let selectedQuality = quality
-        Task {
-            defer { downloading = false }
-            do {
-                savedFile = try await Task.detached(priority: .userInitiated) {
-                    try Downloader.download(url, to: directory, cookies: .systemDefault, quality: selectedQuality)
-                }.value
-            } catch {
-                failure = error.localizedDescription
-            }
-        }
     }
 }
 

@@ -12,7 +12,7 @@ if [[ -z ${SDKROOT:-} && -d "$developer_dir/SDKs/MacOSX.sdk" ]]; then
 fi
 
 build_binary() {
-  swiftc -parse-as-library -O -target "$1-apple-macosx13.0" VideoDownloader.swift Language.swift BrowserCookies.swift WeChatService.swift DownloadInterface.swift TransferControl.swift ThemedWindow.swift -o "$2"
+  swiftc -parse-as-library -Osize -whole-module-optimization -Xlinker -dead_strip -target "$1-apple-macosx13.0" VideoDownloader.swift Language.swift BrowserCookies.swift WeChatService.swift DownloadInterface.swift TransferControl.swift ThemedWindow.swift -o "$2"
 }
 
 binary="$app/Contents/MacOS/VideoDownloader"
@@ -22,10 +22,10 @@ mkdir -p "$app/Contents/Resources/egolite-plugins/egolite/yt_dlp_plugins/extract
 mkdir -p "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extractor"
 /usr/bin/install -m 644 download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py \
   "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py"
-/usr/bin/install -m 644 Resources/PiCode-dark.png Resources/PiCode-light.png Resources/PiCode.icns Resources/English.json "$app/Contents/Resources/"
-python3 Interface/build.py "$app/Contents/Resources/PiCode.html" --macos
+/usr/bin/install -m 644 Resources/PiCode.icns Resources/English.json "$app/Contents/Resources/"
+python3 Interface/build.py "$app/Contents/Resources/Interface/PiCode.html" --macos --local-assets
 /usr/bin/install -m 644 Resources/platforms.tsv "$app/Contents/Resources/platforms.tsv"
-rm -f "$app/Contents/Resources/credits.json" "$app/Contents/Resources/PingCodeAI.png" "$app/Contents/Resources/PingCodeAI-Light.png"
+rm -f "$app/Contents/Resources/"{PiCode-dark.png,PiCode-light.png,PiCode.html} "$app/Contents/Resources/credits.json" "$app/Contents/Resources/PingCodeAI.png" "$app/Contents/Resources/PingCodeAI-Light.png"
 mkdir -p "$app/Contents/Resources/"{en,zh-Hans}.lproj
 cat > "$app/Contents/Resources/en.lproj/InfoPlist.strings" <<'EN'
 "CFBundleName" = "Video Downloader";
@@ -59,8 +59,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIconFile</key><string>PiCode.icns</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.8.1</string>
-    <key>CFBundleVersion</key><string>17</string>
+    <key>CFBundleShortVersionString</key><string>1.8.2</string>
+    <key>CFBundleVersion</key><string>18</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSDownloadsFolderUsageDescription</key><string>将视频保存到「下载」文件夹。</string>
     <key>NSHighResolutionCapable</key><true/>
@@ -68,5 +68,6 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+strip -x "$binary"
 codesign --force --sign - "$app"
 printf '%s\n' "$app"

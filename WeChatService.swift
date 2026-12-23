@@ -34,7 +34,7 @@ final class WeChatService: ObservableObject {
     private struct CertificateStatus: Decodable { let trusted: Bool }
     private struct PageStatus: Decodable { let available: Bool }
 
-    private let diagnostics: URLSession = {
+    private lazy var diagnostics: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.connectionProxyDictionary = [:]
         return URLSession(configuration: config)
@@ -286,7 +286,9 @@ final class WeChatService: ObservableObject {
 @MainActor
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     static var activeTransfer = false
-    let weChat = WeChatService()
+    #if CHANNELS
+    lazy var weChat = WeChatService()
+    #endif
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
@@ -299,6 +301,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
             return .terminateCancel
         }
+        #if CHANNELS
         guard weChat.status != .stopped else {
             return weChat.ownsActiveProxy ? .terminateCancel : .terminateNow
         }
@@ -307,5 +310,8 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         }
         weChat.stop()
         return .terminateLater
+        #else
+        return .terminateNow
+        #endif
     }
 }

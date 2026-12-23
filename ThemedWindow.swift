@@ -1,4 +1,3 @@
-
 import AppKit
 import SwiftUI
 import WebKit
@@ -10,15 +9,22 @@ struct ThemedWindow: View {
     var body: some View {
         Group {
             if session.unavailable {
-                DownloaderWindow()
+                DownloaderWindow(session: session, folder: session.folder)
             } else {
-                LocalInterface(session: session)
-                    .frame(minWidth: 726, idealWidth: 920, maxWidth: .infinity,
-                           minHeight: 490, idealHeight: 620, maxHeight: .infinity)
-                    .ignoresSafeArea(.container, edges: .top)
-                    .sheet(isPresented: $session.showSites) { PlatformsSheet() }
+                Group {
+                    if session.unloaded { Color.clear }
+                    else { LocalInterface(session: session) }
+                }
+                .frame(minWidth: 726, idealWidth: 920, maxWidth: .infinity,
+                       minHeight: 490, idealHeight: 620, maxHeight: .infinity)
+                .ignoresSafeArea(.container, edges: .top)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { _ in session.reclaimWhenHidden() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in session.reclaimWhenHidden() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { _ in session.wake() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willUnhideNotification)) { _ in session.wake() }
+        .sheet(isPresented: $session.showSites) { PlatformsSheet() }
         .navigationTitle(session.language == "en" ? "Video Downloader" : "视频下载器")
         .preferredColorScheme(session.appearance == "dark" ? .dark :
                               session.appearance == "light" ? .light : nil)
@@ -78,11 +84,14 @@ final class ThemeSession: NSObject, ObservableObject, WKScriptMessageHandler, WK
     @Published var showSites = false
     @Published private(set) var unavailable = false
 
+    private let document = Bundle.main.url(forResource: "PiCode", withExtension: "html", subdirectory: "Interface")
     private weak var web: WKWebView?
-    private let folder = DownloadFolder()
+    let folder = DownloadFolder()
+    @Published var issue: String?
+    var busy: Bool { control != nil }
     private var theme = UserDefaults.standard.string(forKey: "interfaceTheme") == "glass" ? "glass" : "post"
-    private var control: TransferControl?
-    private var latest: URL?
+    @Published private var control: TransferControl?
+    @Published private(set) var latest: URL?
     private var currentLink = ""
     private var currentQuality = 0
     private var taskID = UUID()
@@ -92,15 +101,37 @@ final class ThemeSession: NSObject, ObservableObject, WKScriptMessageHandler, WK
     private var finished: [String: Any]?
     private var startup: Task<Void, Never>?
 
+    @Published private(set) var unloaded = false
+    private var reclaim: Task<Void, Never>?
+
+    // Only release an untouched, hidden view. Downloads, input, dialogs, and results stay live.
+    func reclaimWhenHidden() {
+        reclaim?.cancel()
+        reclaim = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            guard let self, let view = self.web, self.ready, !self.busy, !self.showSites,
+                  NSApp.isHidden || view.window?.isMiniaturized == true,
+                  (try? await view.evaluateJavaScript("window.PiCode.canRelease()")) as? Bool == true,
+                  !Task.isCancelled, !self.busy, self.web === view,
+                  NSApp.isHidden || view.window?.isMiniaturized == true else { return }
+            self.ready = false
+            self.unloaded = true
+        }
+    }
+
+    func wake() {
+        reclaim?.cancel()
+        unloaded = false
+    }
+
     func connect(_ view: WKWebView) {
         web = view
         ready = false
-        guard let url = Bundle.main.url(forResource: "PiCode", withExtension: "html"),
-              let html = try? String(contentsOf: url, encoding: .utf8) else {
+        guard let url = document else {
             DispatchQueue.main.async { self.unavailable = true }
             return
         }
-        view.loadHTMLString(html, baseURL: nil)
+        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         startup?.cancel()
         startup = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(12)) } catch { return }
@@ -110,9 +141,9 @@ final class ThemeSession: NSObject, ObservableObject, WKScriptMessageHandler, WK
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        // The only document is our in-memory page. No external navigation, pop-ups or child frames.
+        // Read access is limited to the bundled interface directory. Only its one document can navigate.
         decisionHandler(action.targetFrame?.isMainFrame == true &&
-                        action.request.url?.absoluteString == "about:blank" && !ready ? .allow : .cancel)
+                        document != nil && action.request.url == document && !ready ? .allow : .cancel)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -134,7 +165,7 @@ final class ThemeSession: NSObject, ObservableObject, WKScriptMessageHandler, WK
         ]])
     }
 
-    private func save(key: String, value: String) {
+    func save(key: String, value: String) {
         switch (key, value) {
         case ("lang", "en"), ("lang", "zh"):
             UserDefaults.standard.set(value, forKey: "language")
@@ -151,7 +182,7 @@ final class ThemeSession: NSObject, ObservableObject, WKScriptMessageHandler, WK
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "picode", message.webView === web, message.frameInfo.isMainFrame,
-              message.webView?.url?.absoluteString == "about:blank",
+              document != nil, message.webView?.url == document,
               let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
         switch action {
         case "ready" where !ready:
@@ -178,41 +209,51 @@ final class ThemeSession: NSObject, ObservableObject, WKScriptMessageHandler, WK
         case "folder" where control == nil:
             folder.choose { [weak self] in self?.preferences() }
         case "start" where control == nil:
-            start(body)
+            guard let link = body["url"] as? String, let index = body["quality"] as? Int else {
+                failure(tr("无效的视频链接。"), transfer: true)
+                return
+            }
+            start(link, index)
         case "cancel": control?.cancel()
         case "pause", "resume":
             if control?.setPaused(action == "pause") == true {
                 paused = action == "pause"
                 emit(["type": paused ? "paused" : "resumed"])
             }
-        case "reveal" where control == nil:
-            if let latest, FileManager.default.fileExists(atPath: latest.path) {
-                NSWorkspace.shared.activateFileViewerSelecting([latest])
-            } else {
-                failure(tr("找不到下载文件，文件可能已移动。"))
-            }
-        case "reset" where control == nil:
-            finished = nil
-            latest = nil
-            currentLink = ""
+        case "reveal" where !busy: reveal()
+        case "reset" where !busy: clearResult()
         default: break
         }
     }
 
-    private func failure(_ text: String, transfer: Bool = false, folder: Bool = false) {
-        emit(["type": "failure", "text": text, "transfer": transfer, "folder": folder])
+    func reveal() {
+        guard let latest, FileManager.default.fileExists(atPath: latest.path) else {
+            return failure(tr("找不到下载文件，文件可能已移动。"))
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([latest])
     }
 
-    private func start(_ body: [String: Any]) {
-        guard let text = body["url"] as? String, text.utf8.count <= 131072,
-              let url = Downloader.webURL(text),
-              let index = body["quality"] as? Int, DownloadQuality.allCases.indices.contains(index) else {
+    func clearResult() {
+        if issue == nil && finished == nil && latest == nil && currentLink.isEmpty { return }
+        issue = nil
+        finished = nil
+        latest = nil
+        currentLink = ""
+    }
+
+    private func failure(_ text: String, transfer: Bool = false, folder: Bool = false) {
+        if unavailable { issue = text }
+        else { emit(["type": "failure", "text": text, "transfer": transfer, "folder": folder]) }
+    }
+
+    func start(_ text: String, _ index: Int) {
+        guard !busy else { return }
+        clearResult()
+        guard text.utf8.count <= 131072, let url = Downloader.webURL(text),
+              DownloadQuality.allCases.indices.contains(index) else {
             failure(tr("无效的视频链接。"), transfer: true)
             return
         }
-        latest = nil
-        finished = nil
-        folder.problem = nil
         folder.withWritableDirectory { directory in
             begin(url, directory: directory, qualityIndex: index)
         }
@@ -252,6 +293,7 @@ final class ThemeSession: NSObject, ObservableObject, WKScriptMessageHandler, WK
                                             quality: quality, control: job)
                 }.value
                 latest = file
+                if unavailable { return }
                 let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                 var result: [String: Any] = ["type": "done", "file": file.lastPathComponent,
                                               "bytes": bytes, "gif": file.pathExtension.lowercased() == "gif"]

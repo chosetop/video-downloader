@@ -10,7 +10,7 @@ internal sealed class PlatformsForm : Form
     private readonly Label note = new() { Dock = DockStyle.Top, Height = 47, Text = T("正在读取平台…") };
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<string, string> aliases = new(StringComparer.OrdinalIgnoreCase);
-    private string[] names = Array.Empty<string>();
+    private (string Label, string Key)[] rows = [];
 
     public PlatformsForm(AppearancePalette theme)
     {
@@ -31,7 +31,9 @@ internal sealed class PlatformsForm : Form
             try {
                 var items = await DownloadEngine.Platforms(lifetime.Token);
                 if (IsDisposed) return;
-                names = items.OrderByDescending(aliases.ContainsKey).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+                rows = items.OrderByDescending(aliases.ContainsKey).ThenBy(n => n, StringComparer.OrdinalIgnoreCase)
+                    .Select(n => aliases.TryGetValue(n, out var a) && !a.Equals(n, StringComparison.OrdinalIgnoreCase) ? $"{a}   ·   {n}" : n)
+                    .Select(label => (label, label.Replace(" ", ""))).ToArray();
                 note.Text = T("搜索可下载的平台。部分作品需要登录。");
                 Filter(); search.Focus();
             } catch (OperationCanceledException) { }
@@ -43,10 +45,10 @@ internal sealed class PlatformsForm : Form
     private void Filter()
     {
         var term = search.Text.Trim().Replace(" ", "");
-        var rows = names.Select(n => aliases.TryGetValue(n, out var a) && !a.Equals(n, StringComparison.OrdinalIgnoreCase) ? $"{a}   ·   {n}" : n)
-            .Where(n => n.Replace(" ", "").Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var labels = rows.Where(r => r.Key.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.Label).DefaultIfEmpty(T("没有匹配的平台")).ToArray();
         list.BeginUpdate(); list.Items.Clear();
-        list.Items.AddRange(rows.Length == 0 ? new[] { T("没有匹配的平台") } : rows);
+        list.Items.AddRange(labels);
         list.EndUpdate();
     }
 }

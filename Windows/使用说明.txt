@@ -1,4 +1,4 @@
-PiCode Video Downloader 1.8.1 · Windows 10 (1809+) / 11 x64
+PiCode Video Downloader 1.8.2 · Windows 10 (1809+) / 11 x64
 
 Extract the entire ZIP, then open VideoDownloader.exe. Keep the tools folder next to the app.
 Drag the empty area at the top to move the window. Both themes keep the main view fixed and the Windows controls in the upper-right corner.
@@ -12,7 +12,7 @@ In Cat Express, drag the stamp to the cat or click Download. In Liquid Glass, pu
 Auto tries public access first. If sign-in is required, the app retries with your default browser. Sign in on that site first. You can also choose another browser, select a Netscape cookies.txt file for the site, or choose No sign-in.
 See licenses for component versions, sources and license terms.
 
-视频下载器 1.8.1 · Windows 10 (1809+) / 11 x64 便携版
+视频下载器 1.8.2 · Windows 10 (1809+) / 11 x64 便携版
 
 完整解压 ZIP，然后双击 VideoDownloader.exe。请将主程序与 tools 文件夹放在一起。
 包内已附 .NET 运行时、Windows App SDK 运行库、yt-dlp、FFmpeg、ffprobe 和 Deno。

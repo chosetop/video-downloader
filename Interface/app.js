@@ -1,4 +1,3 @@
-
 const $ = (s, root=document) => root.querySelector(s);
 const $$ = (s, root=document) => Array.from(root.querySelectorAll(s));
 const stage = $('#shell'), popup = $('#popup'), tip = $('#tip'), live = $('#live');
@@ -12,7 +11,7 @@ const toolbtn = (action,glyph,hint,cl='') => button(action,icon(glyph),hint,'ico
 const prefs = {theme:'post',lang:'zh',scheme:'light',folder:'',windows:false,login:''};
 // The host owns file paths and runs one transfer. Switching views only redraws that transfer.
 let raw='', quality=0, status='ready', phase='reading', value=null, result=null, mediaTitle='', tipTimer, lastFocus;
-let sequence=0, dropTimer, lensObserver;
+let sequence=0, dropTimer;
 const busy = () => ['active','paused','stopping'].includes(status);
 const ready = () => status==='ready';
 const done = () => status==='done';
@@ -33,23 +32,31 @@ const actionTitle = () => busy() ? (status==='stopping'?phaseText():status==='pa
 const actionIcon = () => busy() ? (status==='paused'?'play':status==='stopping'?'square':'pause') :
     done()?'folder-open':raw.trim()?(glass()?'arrow-down':'download'):'clipboard';
 
-function extract(text) {
+function parseLink(text) {
     const match = text.replace(/\\:\/\//g,'://').match(/https?:\/\/[^\s<>"“”‘’，。；！、（）【】《》「」]+/i);
-    if(!match) return '';
+    if(!match) return null;
     let part=match[0].replace(/[.,;!]+$/,'');
     for(const [a,b] of [['(',')'],['[',']'],['{','}']]) {
-        while(part.endsWith(b) && part.split(b).length>part.split(a).length) part=part.slice(0,-1);
+        if(!part.endsWith(b))continue;
+        let excess=0, n=part.length;
+        for(const ch of part)excess+=(ch===b)-(ch===a);
+        while(excess-- > 0 && part[n-1]===b)n--;
+        part=part.slice(0,n);
     }
     try {
         const u=new URL(part);
-        if(u.hostname && !u.username && !u.password && ['http:','https:'].includes(u.protocol)) return part;
+        if(u.hostname && !u.username && !u.password && ['http:','https:'].includes(u.protocol)) return {url:u, text:part};
     } catch {}
-    return '';
+    return null;
 }
-const host = () => {
-    const s=extract(raw);
-    return s ? new URL(s).hostname.replace(/^www\./,'') : '';
-};
+// Keep the original spelling for downloads and reuse the parsed URL for the current input.
+let parsedText, parsed;
+function link() {
+    if(parsedText!==raw) { parsed=parseLink(raw);parsedText=raw }
+    return parsed;
+}
+const extract=text=>parseLink(text)?.text || '';
+const host=()=>link()?.url.hostname.replace(/^www\./,'') || '';
 function platform() {
     const domain=host();
     for (const [pattern, label] of [
@@ -65,7 +72,7 @@ function platform() {
 function sourceName() {
     const name=platform();
     if(name!=='X')return name;
-    const post=new URL(extract(raw)).pathname.match(/^\/([a-zA-Z0-9_]{1,15})\/status\/[0-9]+/);
+    const post=link().url.pathname.match(/^\/([a-zA-Z0-9_]{1,15})\/status\/[0-9]+/);
     return post ? 'X · @'+post[1] : name;
 }
 const title = () => result?.file || mediaTitle || sourceName() || L('粘贴或拖入链接','Paste or drop a link');
@@ -112,7 +119,7 @@ const folderContents=()=>icon('folder',16)+`<span class="fpath">${esc(folderName
 function glassView() {
     const heading = done()?L('下载完成','Download complete'):title();
     const sub = done()?`${folderName()} · ${description()}`:description();
-    return `<div class="gel-lens" aria-hidden="true"><i></i><b></b></div>
+    return `<div class="gloss" aria-hidden="true"><i></i></div>
         <header class="gl-head">${logo()}${tools()}</header>
         <div class="gl-stack">
         ${button('preview',`<span class="memory mem-a"></span><span class="memory mem-b"></span><span class="memory mem-c">${photo()}<i></i></span>`,
@@ -125,15 +132,16 @@ function glassView() {
             button('quality',icon('sliders-horizontal',16)+qualityText()+icon('chevron-down',13),L('视频画质','Video quality'),'gl-qual')+
             sitesButton()+(prefs.windows?loginButton():'') : done()?nextButton():cancelButton()}</div>`;
 }
+const postDescription = () => done()||isGif()?description():host()&&platform()!=='X'?
+    L('视频 · ','Video · ')+qualityText():L('MP4 · X 动图 < 5 MB','MP4 · X GIF < 5 MB');
 function postView() {
     const heading=done()?L('送到啦！','Delivered!'):status==='paused'?L('歇一会儿','Pit stop!'):
         status==='stopping'?L('取消中','Stopping'):busy()?L('派送中！','On the way!'):L('猫咪快递','Cat Express');
     const subtitle=done()?L('文件已存好，去看看吧。','Signed for. Your file is ready.'):
         busy()?'<span class="phase"></span><span class="pct"></span>':host()?L('把邮票拖给我，马上出发！','Drag the stamp to me!'):L('给我一个链接，视频送到家。','From a link to your folder.');
     const parcel = done()?`<div class="parcel-file">${icon('package-check',22)}<b title="${esc(result.file)}">${esc(result.file)}</b><span>${sizeText()}</span></div>`:
-        busy()?`<div class="roadtrip"><div class="tripline">${meter()}<span class="parcel">${icon('package',22)}</span></div><span>${icon('house',20)}</span></div>`:sourceField();
+        busy()?`<div class="roadtrip"><div class="tripline">${meter()}<span class="parcel"><i>${icon('package',22)}</i></span></div><span>${icon('house',20)}</span></div>`:sourceField();
     const label=done()?(sourceName()||L('下载完成','Download complete')):host()?title():L('等待链接','Ready for a link');
-    const info=done()||isGif()?description():host()&&platform()!=='X'?L('视频 · ','Video · ')+qualityText():L('MP4 · X 动图 < 5 MB','MP4 · X GIF < 5 MB');
     const stampTitle=ready()&&host()?L('点击查看链接，或把邮票拖给猫咪','View link or drag the stamp to the cat'):
         host()?L('查看详情','View details'):L('粘贴链接','Paste link');
     const locked=ready()?'':'disabled';
@@ -144,7 +152,7 @@ function postView() {
         ${done()?`<div class="postseal">✓<br>${L('已签收','SIGNED')}</div>`:''}</div>
         <div class="airband"></div><div class="paper">${parcel}
         <div class="postal-grid"><div class="ps-mini">${button('preview',photo(),stampTitle,'stamp')}
-            <div><h2 title="${esc(label)}">${esc(label)}</h2><p>${esc(info)}</p></div></div>
+            <div><h2 title="${esc(label)}">${esc(label)}</h2><p>${esc(postDescription())}</p></div></div>
             <div class="post-settings"><div><span>${L('送到','To')}</span>
             ${button('folder',folderContents(),L('保存到 ','Save to ')+prefs.folder,'destination',locked)}</div>
             <div><span>${L('画质','Quality')}</span>
@@ -156,14 +164,14 @@ function postView() {
         </div>`;
 }
 
-
 function paintProgress() {
-    const scene=$('.scene');
-    if(!scene) return;
-    scene.style.setProperty('--progress',(value || 0)/100);
-    scene.classList.toggle('unknown',value==null);
     const meterEl=$('.meter');
     if(meterEl) {
+        const track=meterEl.parentElement;
+        track.classList.toggle('unknown',value==null);
+        meterEl.firstElementChild.style.transform='scaleX('+(value==null?1:value/100)+')';
+        const parcel=$('.parcel',track);
+        if(parcel) parcel.style.transform='translateX('+(value||0)+'%)';
         if(value==null) meterEl.removeAttribute('aria-valuenow');
         else meterEl.setAttribute('aria-valuenow',value);
         meterEl.setAttribute('aria-valuetext',stageLabel());
@@ -175,7 +183,6 @@ function render(animate=false,keepInput=false) {
     const field=keepInput?$('#link'):null;
     const editing=field && document.activeElement===field;
     const start=field?.selectionStart,end=field?.selectionEnd;
-    lensObserver?.disconnect();
     $('.stamp-ghost')?.remove();
     document.documentElement.lang=prefs.lang==='en'?'en':'zh-CN';
     document.documentElement.dataset.mode=prefs.theme;
@@ -186,7 +193,12 @@ function render(animate=false,keepInput=false) {
     scene.className=`scene ${prefs.theme} ${animate?'enter':''} state-${status} ${host()?'':'empty'}`;
     scene.innerHTML=`<article class="machine" aria-label="${L('视频下载器','Video Downloader')}">${glass()?glassView():postView()}</article>
       <div class="dropguide">${icon('link-2',30)}${L('松开以载入链接','Release to load link')}</div>`;
-    if(field && $('#link',scene)) $('#link',scene).replaceWith(field);
+    const replacement=field && $('#link',scene);
+    if(replacement) {
+        field.placeholder=replacement.placeholder;
+        field.setAttribute('aria-label',replacement.getAttribute('aria-label'));
+        replacement.replaceWith(field);
+    }
     stage.replaceChildren(scene);
     if(editing && field.isConnected){field.focus({preventScroll:true});field.setSelectionRange(start,end)}
     bindMechanics();
@@ -210,7 +222,7 @@ function details() {
     modal(done()?L('文件详情','File details'):L('链接详情','Link details'),
         (result?.thumbnail?`<div class="previewer">${photo()}</div>`:'')+
         `<p class="detail-title">${esc(title())}</p><p>${esc(description())}</p>
-        <p class="rawtext">${esc(extract(raw))}</p>
+        <p class="rawtext">${esc(link()?.text)}</p>
         <div class="filespec">${icon('folder',17)}${esc(prefs.folder)}</div>`+
         (busy()?'':button('go',icon(actionIcon())+actionTitle(),'','positive wide')));
 }
@@ -253,22 +265,40 @@ function options(key) {
         <p class="smallnote">${L('在右上角的「设置」里切换主题，下载会继续。','Switch themes in Settings without interrupting a download.')}</p>`);
     }
 }
+// Keep the live input (IME, selection and history) when the surrounding UI is unchanged.
+function edit(text) {
+    const previous=sourceName(), filled=!!raw.trim();
+    raw=text;
+    const current=sourceName();
+    if(!!current!==!!previous || filled!==!!raw.trim())render(false,true);
+    else if(current!==previous) {
+        const heading=$('.ps-mini h2, .gl-spec h1');
+        heading.title=heading.textContent=current;
+        heading.nextElementSibling.textContent=glass()?description():postDescription();
+    }
+    $('.erase')?.classList.toggle('invis',!raw);
+}
 function resetTask(text='') {
+    const field=$('#link');
+    if(ready() && field) {
+        field.value=text;
+        return edit(text);
+    }
     if(done())send('reset');
     raw=text;status='ready';phase='reading';value=null;result=null;mediaTitle='';
     render();
 }
 function loadLink(text) {
     if(busy()) return;
-    const link=extract(String(text||'').slice(0,32768));
-    if(!link){toast(L('没有找到有效链接，请粘贴 HTTP 或 HTTPS 网址。','Paste a valid HTTP or HTTPS link.'));$('#link')?.focus();return}
-    resetTask(link);$('#link').focus({preventScroll:true});$('#link').select();
+    const url=extract(String(text||'').slice(0,32768));
+    if(!url){toast(L('没有找到有效链接，请粘贴 HTTP 或 HTTPS 网址。','Paste a valid HTTP or HTTPS link.'));$('#link')?.focus();return}
+    resetTask(url);$('#link').focus({preventScroll:true});$('#link').select();
 }
 function go() {
     if(done()) return send('reveal');
     if(busy()) {if(status!=='stopping') send(status==='paused'?'resume':'pause');return}
     if(!raw.trim() && glass()) return send('paste');
-    const url=extract(raw);
+    const url=link()?.text;
     if(!url){toast(L('请先粘贴有效的视频链接。','Paste a valid video link first.'));$('#link')?.focus();return}
     raw=url;status='active';phase='reading';value=null;mediaTitle='';result=null;sequence++;
     render();live.textContent=phaseText();
@@ -303,7 +333,7 @@ function handle(key) {
         status='stopping';value=null;render();send('cancel');return;
     }
     if(action==='help') return options(action);
-    if(action==='sites') return send('sites');
+    if(action==='sites') return send(action);
     if(busy()) return;
     if(action==='clear') {resetTask();$('#link')?.focus();return}
     if(action==='folder' || action==='login' || action==='paste') return send(action);
@@ -329,24 +359,35 @@ function failure(message) {
         message.login&&prefs.windows?button('login',icon('user-round')+L('选择登录方式','Choose sign-in method'),'','positive wide'):
         button('close',L('知道了','OK'),'','positive wide')));
 }
-function receive(message) {
-    const m=message;
+function receive(m) {
     switch(m.type) {
     case 'prefs':
-        Object.assign(prefs,m.prefs);
-        render(false,true);
+        if(!stage.firstElementChild || Object.keys(m.prefs).some(k=>prefs[k]!==m.prefs[k])) {
+            Object.assign(prefs,m.prefs);
+            render(false,true);
+        }
         break;
     case 'restore':
         raw=m.url;quality=m.quality;status='active';phase='reading';sequence=1;render();break;
     case 'paste': loadLink(m.text);break;
     case 'progress':
         if(!busy() || status==='stopping') return;
-        if(m.title) mediaTitle=m.title;
+        if(m.title)mediaTitle=m.title;
         if(status==='paused')return;
-        const changed=phase!==m.phase || !!m.title;
-        phase=m.phase;
-        value=Number.isFinite(m.value)?Math.min(100,Math.max(0,Math.floor(m.value))):null;
-        if(changed){render();live.textContent=phaseText()}else paintProgress();
+        const next=Number.isFinite(m.value)?Math.min(100,Math.max(0,Math.floor(m.value))):null;
+        if(!m.title && phase===m.phase && value===next)return;
+        const refresh=isGif()!==(m.phase==='gif');
+        const announce=phase!==m.phase || m.title;
+        phase=m.phase;value=next;
+        if(announce)live.textContent=phaseText();
+        if(refresh)render();
+        else {
+            if(m.title) {
+                const heading=$('.ps-mini h2, .gl-spec h1');
+                heading.title=heading.textContent=title();
+            }
+            paintProgress();
+        }
         break;
     case 'paused': case 'resumed':
         if(!busy()||status==='stopping')return;
@@ -364,7 +405,6 @@ function receive(message) {
     }
 }
 
-
 document.addEventListener('click',e=>{
     const b=e.target.closest('button[data-act]');
     if(b&&!b.disabled) handle(b.dataset.act);
@@ -380,10 +420,7 @@ popup.addEventListener('close',()=>{
 });
 document.addEventListener('input',e=>{
     if(e.target.id!=='link'||!ready()||e.isComposing) return;
-    const previous=host(), filled=!!raw.trim();
-    raw=e.target.value;
-    if(host()!==previous || filled!==!!raw.trim()) render(false,true);
-    $('.erase')?.classList.toggle('invis',!raw);
+    edit(e.target.value);
 });
 document.addEventListener('compositionend',e=>{
     if(e.target.id==='link')e.target.dispatchEvent(new Event('input',{bubbles:true}));
@@ -422,14 +459,7 @@ function preventDragClick(control) {
     setTimeout(()=>control.removeEventListener('click',skip),0);
 }
 function bindMechanics() {
-    const scene=$('.scene'),gel=$('.gel-btn');
-    if(gel){
-        const sync=()=>{
-            scene.style.setProperty('--sw',scene.clientWidth+'px');
-            scene.style.setProperty('--sh',scene.clientHeight+'px');
-        };
-        sync();lensObserver=new ResizeObserver(sync);lensObserver.observe(scene);
-    }
+    const gel=$('.gel-btn');
     if(!ready()||!host())return;
     if(gel){
         let down,offset=0;
@@ -440,7 +470,7 @@ function bindMechanics() {
         gel.onpointermove=e=>{
             if(down==null)return;
             offset=e.clientY-down;
-            gel.style.setProperty('--dy',Math.max(0,Math.min(55,offset*.74))+'px');
+            gel.style.transform='translateY('+Math.max(0,Math.min(55,offset*.74))+'px)';
             gel.classList.toggle('armed',offset>=40);
         };
         gel.onpointerup=()=>{
@@ -450,7 +480,7 @@ function bindMechanics() {
             gel.onpointercancel();
         };
         gel.onpointercancel=gel.onlostpointercapture=()=>{
-            down=null;gel.style.setProperty('--dy','0px');gel.classList.remove('pulling','armed');
+            down=null;gel.style.transform='';gel.classList.remove('pulling','armed');
         };
     }
     const stamp=$('.stamp'), rider=$('.rider');
@@ -468,8 +498,8 @@ function bindMechanics() {
             copy=document.createElement('div');copy.className='stamp-ghost';copy.innerHTML=icon('file-video',27);
             document.body.appendChild(copy);stamp.classList.add('holding');rider.classList.add('invite');
         }
-        copy.style.transform=`translate3d(${e.clientX-37}px,${e.clientY-39}px,0) rotate(6deg)`;
         const b=rider.getBoundingClientRect();
+        copy.style.transform=`translate3d(${e.clientX-37}px,${e.clientY-39}px,0) rotate(6deg)`;
         hover=e.clientX>b.left-25&&e.clientX<b.right+20&&e.clientY>b.top-18&&e.clientY<b.bottom+22;
         rider.classList.toggle('receive',hover);
     };
@@ -481,13 +511,20 @@ function bindMechanics() {
     };
     stamp.onpointercancel=stamp.onlostpointercapture=clean;
 }
+// The panel is centered. Move only the highlight, once per paint.
+let pointerX, highlightFrame;
 document.addEventListener('pointermove',e=>{
-    if(!glass() || e.pointerType==='touch')return;
-    const m=$('.machine');if(!m)return;
-    const r=m.getBoundingClientRect(),x=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
-    m.style.setProperty('--glint',(x*100).toFixed(1)+'%');
+    if(!glass() || e.pointerType==='touch' || popup.open)return;
+    pointerX=e.clientX;
+    if(highlightFrame)return;
+    highlightFrame=requestAnimationFrame(()=>{
+        highlightFrame=0;
+        const shine=$('.gloss i');
+        if(!shine)return;
+        shine.style.transform=`translateX(clamp(-50%, ${pointerX}px - 50vw, 50%))`;
+    });
 });
 document.documentElement.style.setProperty('--sea','url('+ASSET.bay+')');
-window.PiCode={receive};
+window.PiCode={receive,canRelease:()=>ready() && !raw && !quality && !sequence && !popup.open && document.activeElement?.id!=='link'};
 window.chrome?.webview?.addEventListener('message',e=>receive(e.data));
 send('ready');

@@ -37,8 +37,13 @@ internal static class DownloadEngine
         text = text.Replace(@"\://", "://");
         var candidate = Regex.Match(text, """https?://[^\s<>"“”‘’，。；！、（）【】《》「」]+""", RegexOptions.IgnoreCase).Value.TrimEnd('.', ',', ';', '!');
         foreach (var (open, close) in new[] { ('(', ')'), ('[', ']'), ('{', '}') })
-            while (candidate.EndsWith(close) && candidate.Count(c => c == close) > candidate.Count(c => c == open))
-                candidate = candidate[..^1];
+        {
+            if (!candidate.EndsWith(close)) continue;
+            int extra = 0, n = candidate.Length;
+            foreach (var ch in candidate) extra += ch == close ? 1 : ch == open ? -1 : 0;
+            while (extra-- > 0 && candidate[n - 1] == close) n--;
+            candidate = candidate[..n];
+        }
         if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
             (uri.Scheme != "https" && uri.Scheme != "http") || uri.Host.Length == 0 || uri.UserInfo.Length != 0)
             throw new ArgumentException(T("未找到有效的视频链接，请粘贴网址或包含网址的分享文字。"));
@@ -59,7 +64,8 @@ internal static class DownloadEngine
         var stage = Path.GetDirectoryName(input)!;
         var palette = Path.Combine(stage, "palette.png");
         var output = Path.Combine(stage, "animation.gif");
-        var args = new[] { "-v", "error", "-nostdin", "-xerror", "-y", "-i", input };
+        var args = new[] { "-v", "error", "-nostdin", "-xerror", "-y", "-threads", "1", "-filter_threads", "1",
+                    "-filter_complex_threads", "1", "-i", input };
         var edge = longEdge;
         for (var attempt = 0; attempt < 9; attempt++)
         {
@@ -132,12 +138,21 @@ internal static class DownloadEngine
         return stdout;
     }
 
+    private sealed record Catalog(string Path, DateTime Modified, string[] Names);
+    private static volatile Catalog? catalog;
+
     public static async Task<string[]> Platforms(CancellationToken token)
     {
-        var output = await Run(Tool("yt-dlp"), new[] { "--ignore-config", "--no-plugin-dirs",
+        token.ThrowIfCancellationRequested();
+        var exe = new FileInfo(Tool("yt-dlp"));
+        var modified = exe.LastWriteTimeUtc;
+        if (catalog is { } hit && hit.Path == exe.FullName && hit.Modified == modified) return hit.Names;
+        var output = await Run(exe.FullName, new[] { "--ignore-config", "--no-plugin-dirs",
             "--encoding", "utf-8", "--no-color", "--list-extractors" }, token);
-        return output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        var names = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Where(n => n != "generic" && !n.Contains("(CURRENTLY BROKEN)")).Distinct().ToArray();
+        if (names.Length > 0) catalog = new(exe.FullName, modified, names);
+        return names;
     }
 
     public static async Task<string> DownloadAutomatic(string text, string folder, CancellationToken token,
@@ -257,9 +272,14 @@ internal static class DownloadEngine
             {
                 transfer?.Report("convert");
                 result = Path.Combine(stage, Guid.NewGuid() + ".mp4");
-                var args = new List<string> { "-v", "error", "-y", "-nostdin", "-xerror", "-i", input, "-map", "0:v:0", "-map", "0:a:0?" };
+                // Bound frame queues for 4K transcodes. Keep the same resolution, preset and CRF.
+                bool large = !copyVideo && Math.Max(width, height) >= 3840;
+                var args = new List<string> { "-v", "error", "-y", "-nostdin", "-xerror" };
+                if (large) args.AddRange(["-threads", "4", "-filter_threads", "4"]);
+                args.AddRange(["-i", input, "-map", "0:v:0", "-map", "0:a:0?"]);
                 args.AddRange(copyVideo ? new[] { "-c:v", "copy" } : new[] { "-c:v", "libx264", "-preset", "veryfast",
                     "-crf", "18", "-pix_fmt", "yuv420p", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2" });
+                if (large) args.AddRange(["-x264-params", $"sync-lookahead=1:threads={Math.Min(10, Environment.ProcessorCount)}"]);
                 args.AddRange(copyAudio ? new[] { "-c:a", "copy" } : new[] { "-c:a", "aac", "-b:a", "192k" });
                 args.AddRange(new[] { "-movflags", "+faststart", result });
                 await Run(ffmpeg, args, token, transfer);
@@ -267,7 +287,7 @@ internal static class DownloadEngine
             if (transfer != null) {
                 var jpg = Path.Combine(stage, Guid.NewGuid() + ".jpg");
                 try {
-                    await Run(ffmpeg, new[] { "-y", "-nostdin", "-v", "error", "-i", result, "-frames:v", "1",
+                    await Run(ffmpeg, new[] { "-y", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1", "-i", result, "-frames:v", "1",
                         "-vf", "scale=640:400:force_original_aspect_ratio=decrease", "-q:v", "3", jpg }, token, transfer);
                     if (new FileInfo(jpg).Length is > 0 and < 500000)
                         transfer.Thumbnail = Convert.ToBase64String(await File.ReadAllBytesAsync(jpg, token));
