@@ -354,9 +354,9 @@ private struct VideoDownloaderApp: App {
 
     var body: some Scene {
         Window(Text(tr("视频下载器")), id: "downloader") {
-            DownloaderWindow()
+            ThemedWindow()
         }
-        .defaultSize(width: 710, height: 445)
+        .defaultSize(width: 920, height: 620)
         .windowResizability(.contentSize)
     }
 }

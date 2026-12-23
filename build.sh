@@ -12,7 +12,7 @@ if [[ -z ${SDKROOT:-} && -d "$developer_dir/SDKs/MacOSX.sdk" ]]; then
 fi
 
 build_binary() {
-  swiftc -parse-as-library -O -target "$1-apple-macosx13.0" VideoDownloader.swift Language.swift BrowserCookies.swift WeChatService.swift DownloadInterface.swift TransferControl.swift -o "$2"
+  swiftc -parse-as-library -O -target "$1-apple-macosx13.0" VideoDownloader.swift Language.swift BrowserCookies.swift WeChatService.swift DownloadInterface.swift TransferControl.swift ThemedWindow.swift -o "$2"
 }
 
 binary="$app/Contents/MacOS/VideoDownloader"
@@ -23,6 +23,7 @@ mkdir -p "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extract
 /usr/bin/install -m 644 download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py \
   "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py"
 /usr/bin/install -m 644 Resources/PiCode-dark.png Resources/PiCode-light.png Resources/PiCode.icns Resources/English.json "$app/Contents/Resources/"
+python3 Interface/build.py "$app/Contents/Resources/PiCode.html"
 /usr/bin/install -m 644 Resources/platforms.tsv "$app/Contents/Resources/platforms.tsv"
 rm -f "$app/Contents/Resources/credits.json" "$app/Contents/Resources/PingCodeAI.png" "$app/Contents/Resources/PingCodeAI-Light.png"
 mkdir -p "$app/Contents/Resources/"{en,zh-Hans}.lproj
@@ -58,8 +59,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIconFile</key><string>PiCode.icns</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.7.0</string>
-    <key>CFBundleVersion</key><string>15</string>
+    <key>CFBundleShortVersionString</key><string>1.8.0</string>
+    <key>CFBundleVersion</key><string>16</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSDownloadsFolderUsageDescription</key><string>将视频保存到「下载」文件夹。</string>
     <key>NSHighResolutionCapable</key><true/>

@@ -1,15 +1,17 @@
-PiCode Video Downloader 1.7.0 · Windows 10/11 x64
+PiCode Video Downloader 1.8.0 · Windows 10/11 x64
 
 Extract the entire ZIP, then open VideoDownloader.exe. Keep the tools folder next to the app.
-Use the language button at the top right to switch between English and Chinese. The app remembers your choice.
+The default is Cat Express. Open Settings to switch themes, choose light or dark mode, or change the language. Choices are remembered. Ctrl Shift T switches themes without interrupting the current task.
+Themes use Microsoft Edge WebView2 Runtime. If the app opens in basic view, install or update the runtime from https://developer.microsoft.com/microsoft-edge/webview2/ and restart the app.
 
 Paste a video link or shared text, choose a quality, then click Download. Videos save as MP4. Animated GIFs on X are saved as looping GIFs under 5 MB. Quality settings apply only to videos.
-Click Change to choose your download folder. Open Supported sites to search for a platform.
+Click the folder name to change where files are saved. Open Supported sites to search for a platform.
+In Cat Express, drag the stamp to the cat or click Download. In Liquid Glass, pull down or click the blue arrow. Enter starts, pauses or resumes a download. On resume, supported sites may reuse partial downloads. An interrupted conversion pass starts over.
 
 Auto tries public access first. If sign-in is required, the app retries with your default browser. Sign in on that site first. You can also choose another browser, select a Netscape cookies.txt file for the site, or choose No sign-in.
 See licenses for component versions, sources and license terms.
 
-视频下载器 1.7.0 · Windows 10/11 x64 便携版
+视频下载器 1.8.0 · Windows 10/11 x64 便携版
 
 完整解压 ZIP，然后双击 VideoDownloader.exe。请将主程序与 tools 文件夹放在一起。
 包内已附 .NET 运行时、yt-dlp、FFmpeg、ffprobe 和 Deno。
@@ -17,7 +19,10 @@ See licenses for component versions, sources and license terms.
 链接下载
 粘贴视频链接或分享文字，选择画质后点「开始下载」。默认选择最高可用画质，可手动选择 1080p 或 720p。
 X 动图自动保存为 5 MB 以内的循环 GIF。画质选项只影响普通视频。
-「更改…」可以选择并记住保存位置。「支持平台」可搜索平台列表。右上角可切换中文和英文、浅色和深色。设置会自动保存。
+点击文件夹名称可以选择并记住保存位置。「支持平台」可搜索平台列表。
+默认使用猫咪快递。右上角「设置」里可切换主题、中英文和深浅色，选择会自动保存。Ctrl Shift T 直接切换主题，当前下载会继续。
+猫咪快递中也可以把邮票拖给猫咪。液态玻璃中点击或下拉蓝色箭头开始下载。回车可开始、暂停或继续。继续时会尝试利用站点支持的断点续传。中断的转码步骤会重做。
+双主题需要 Microsoft Edge WebView2 Runtime。若显示基础界面，请从 https://developer.microsoft.com/microsoft-edge/webview2/ 安装或更新运行时后重启应用。
 
 「登录」默认选中「自动」。先直接下载，网站提示需要登录时，应用会用系统默认浏览器的登录状态重试一次。请先用自己的账号在该浏览器登录目标网站。若默认浏览器无法识别、登录状态无法读取或已失效，可从展开的菜单选择已登录的浏览器或本站的 Netscape 格式 cookies.txt，再点「开始下载」。选择「无需登录」可始终匿名下载。
 

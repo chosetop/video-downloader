@@ -95,5 +95,6 @@
   "此网站要求登录或验证。请先在浏览器中播放视频，再选择相应的登录方式重试。": "Sign-in or verification required. Play the video in your browser, then choose a sign-in method.",
   "未找到下载结果。": "No downloaded file found.",
   "下载结果路径无效。": "Invalid download path.",
-  "这条作品只有音频。": "This post contains audio only."
+  "这条作品只有音频。": "This post contains audio only.",
+  "当前使用基础界面。安装或更新 Microsoft Edge WebView2 Runtime 后重启即可使用新主题。": "Basic view is active. Install or update Microsoft Edge WebView2 Runtime and restart to enable themes."
 }

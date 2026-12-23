@@ -18,7 +18,7 @@ internal static class Program
     }
 }
 
-internal sealed record Preferences(string Folder, string? Appearance = null, string? UiLanguage = null);
+internal sealed record Preferences(string Folder, string? Appearance = null, string? UiLanguage = null, string? InterfaceTheme = null);
 
 internal sealed record AppearancePalette(bool Dark)
 {
@@ -39,7 +39,7 @@ internal sealed record AppearancePalette(bool Dark)
     private Color Shade(int light, int dark) => Color.FromArgb((Dark ? dark : light) | unchecked((int)0xFF000000));
 }
 
-internal sealed class MainWindow : Form
+internal sealed partial class MainWindow : Form
 {
     private static readonly string UserDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "PingCodeVideoDownloader");
@@ -118,7 +118,7 @@ internal sealed class MainWindow : Form
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Microsoft YaHei UI", 10);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(710, 445); MinimumSize = new Size(596, 388);
+        ClientSize = new Size(920, 620); MinimumSize = new Size(750, 535);
         StartPosition = FormStartPosition.CenterScreen;
         prefs = new Preferences(DefaultDownloads());
         if (File.Exists(SettingsPath)) {
@@ -142,6 +142,7 @@ internal sealed class MainWindow : Form
             source.ForeColor = quality.ForeColor = p.Ink;
         });
         ApplyLanguage();
+        PrepareInterface();
         serviceTimer.Tick += (_, _) => {
             if (component == null || !component.HasExited) return;
             var exit = component.ExitCode;
@@ -225,7 +226,10 @@ internal sealed class MainWindow : Form
         base.WndProc(ref m);
         const int settingChanged = 0x001A;
         if (m.Msg == settingChanged && prefs is { Appearance: null } && UsesDarkAppearance() != theme.Dark)
+        {
             UpdateAppearance();
+            SyncPreferences();
+        }
     }
 
     private void BuildHeader()
@@ -364,11 +368,7 @@ internal sealed class MainWindow : Form
             change.Text = T("更改…");
             change.AccessibleName = T("更改下载位置");
         });
-        change.Click += (_, _) => {
-            using var picker = new FolderBrowserDialog { Description = T("选择下载位置"), UseDescriptionForTitle = true,
-                SelectedPath = Directory.Exists(prefs.Folder) ? prefs.Folder : DefaultDownloads(), ShowNewFolderButton = true };
-            if (picker.ShowDialog(this) == DialogResult.OK && Save(prefs with { Folder = picker.SelectedPath })) UpdateFolder();
-        };
+        change.Click += (_, _) => ChooseDirectory();
         AddColumn(row, name);
         AddColumn(row, path, stretch: true);
         AddColumn(row, change);
@@ -549,6 +549,7 @@ internal sealed class MainWindow : Form
             item.Click += (_, _) => {
                 loginChoice = choice;
                 UpdateLoginLabel();
+                SyncPreferences();
                 foreach (var entry in loginMenu.Items.OfType<ToolStripMenuItem>())
                     entry.Checked = entry == item;
                 ClearDownloadError();
@@ -636,31 +637,46 @@ internal sealed class MainWindow : Form
         if (choice.FromFile) {
             using var picker = new OpenFileDialog { Title = T("选择自己为此网站导出的 Netscape 格式 cookies.txt"),
                 Filter = T("Cookie 文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*"), RestoreDirectory = true };
-            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            if (picker.ShowDialog(this) != DialogResult.OK) { ToPage(new { type = "cancelled" }); return; }
             cookieFile = picker.FileName;
         }
         bool chooseLogin = false;
         ClearDownloadStatus();
         busy = true;
+        BeginTransfer();
+        var token = lifetime?.Token ?? CancellationToken.None;
         language.Enabled = go.Enabled = source.Enabled = paste.Enabled = login.Enabled = quality.Enabled = false;
         go.Text = T("正在下载…");
         progress.Visible = true;
         try {
             CheckFolder();
             latest = choice == Automatic
-                ? await DownloadEngine.DownloadAutomatic(source.Text, prefs.Folder, CancellationToken.None,
-                    DefaultBrowser, id => ShowDownloadStatus(
-                        T("正在使用 {0} 的登录状态重试…", browsers.First(b => b.Id == id).Name), DownloadStatus.Notice),
-                    quality: selectedQuality)
-                : await DownloadEngine.Download(source.Text, prefs.Folder, CancellationToken.None, choice.Browser, cookieFile,
-                    quality: selectedQuality);
+                ? await DownloadEngine.DownloadAutomatic(source.Text, prefs.Folder, token,
+                    DefaultBrowser, id => {
+                        transfer?.Report("auth");
+                        ShowDownloadStatus(T("正在使用 {0} 的登录状态重试…", browsers.First(b => b.Id == id).Name), DownloadStatus.Notice);
+                    }, quality: selectedQuality, transfer: transfer)
+                : await DownloadEngine.Download(source.Text, prefs.Folder, token, choice.Browser, cookieFile,
+                    quality: selectedQuality, transfer: transfer);
             ShowDownloadStatus(T("下载完成") + "\n" + Path.GetFileName(latest), DownloadStatus.Success);
+            if (pageReady) {
+                var output = new FileInfo(latest);
+                ToPage(new { type = "done", file = output.Name, gif = output.Extension == ".gif",
+                             bytes = output.Length, thumbnail = transfer?.Thumbnail });
+            }
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            ClearDownloadStatus();
+            ToPage(new { type = "cancelled" });
         } catch (LoginRequiredException ex) {
             ShowDownloadStatus(ex.Message, DownloadStatus.Error);
+            ToPage(new { type = "failure", text = ex.Message, login = true, transfer = true });
             chooseLogin = true;
         } catch (Exception ex) {
             ShowDownloadStatus(ex.Message, DownloadStatus.Error);
+            ToPage(new { type = "failure", text = ex.Message, transfer = true,
+                         folder = ex is DirectoryNotFoundException or UnauthorizedAccessException });
         } finally {
+            EndTransfer();
             busy = false;
             progress.Visible = false;
             go.Text = T("开始下载");

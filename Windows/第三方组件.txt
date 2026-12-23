@@ -18,4 +18,10 @@ Deno 2.9.8
 随主程序自包含发布；运行时许可证和第三方声明在 microsoft.* 子目录中。
 源码：https://github.com/dotnet/runtime 和 https://github.com/dotnet/winforms
 
+Microsoft WebView2 SDK 1.0.4402.50
+双主题界面使用系统安装的 WebView2 Runtime。本包附 SDK 加载器及 .NET 封装，声明见 Microsoft.Web.WebView2 目录。
+https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
+
+Lucide 图标、DM Sans、Nunito、Fredoka 字体的许可见 Interface.txt。
+
 发布资产的来源与 SHA-256 见 upstream-sha256.txt。

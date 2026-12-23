@@ -5,12 +5,13 @@ import os
 from pathlib import Path
 import shutil
 import struct
+import sys
 import subprocess
 import tempfile
 import zipfile
 
 source = Path(__file__).resolve().parent
-version = "1.7.0"
+version = "1.8.0"
 archive = source.parent / "build" / f"视频下载器 {version} Windows x64 便携版.zip"
 cache = Path(os.environ.get("VIDEO_DOWNLOADER_ASSET_CACHE", Path.home() / ".cache" / "VideoDownloader" / "windows-x64"))
 
@@ -59,6 +60,13 @@ def fetch(name, url, expected):
 def add_runtime_notices(root, artifacts):
     restore = json.loads(next(artifacts.rglob("project.assets.json")).read_text(encoding="utf-8-sig"))
     framework = next(iter(restore["project"]["frameworks"].values()))
+    sdk = next(name for name in restore["libraries"] if name.lower().startswith("microsoft.web.webview2/"))
+    folder = next(Path(f) / sdk.lower() for f in restore["packageFolders"] if (Path(f) / sdk.lower()).is_dir())
+    output = root / "licenses" / "Microsoft.Web.WebView2"
+    output.mkdir(parents=True)
+    for name in ("LICENSE.txt", "NOTICE.txt"):
+        shutil.copyfile(folder / name, output / name)
+    shutil.copyfile(source.parent / "Interface" / "Notices.txt", root / "licenses" / "Interface.txt")
     for dep in framework["downloadDependencies"]:
         name = dep["name"].lower()
         if name not in ("microsoft.netcore.app.runtime.win-x64", "microsoft.windowsdesktop.app.runtime.win-x64"):
@@ -91,7 +99,7 @@ def build():
         root = scratch / "publish"
         artifacts = scratch / "artifacts"
         subprocess.run([os.environ.get("DOTNET", "dotnet"), "publish", str(source / "VideoDownloader.csproj"),
-                        "-c", "Release", "-r", "win-x64", "--artifacts-path", str(artifacts), "-o", str(root)], check=True)
+                        f"-p:InterfacePython={sys.executable}", "-c", "Release", "-r", "win-x64", "--artifacts-path", str(artifacts), "-o", str(root)], check=True)
         for name, url, checksum, members in assets:
             payload = fetch(name, url, checksum)
             if None in members:

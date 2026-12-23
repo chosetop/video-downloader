@@ -11,16 +11,37 @@
     <ApplicationIcon>../Resources/PiCode.ico</ApplicationIcon>
     <Product>PiCode Video Downloader</Product>
     <AssemblyName>VideoDownloader</AssemblyName>
-    <Version>1.7.0</Version>
+    <Version>1.8.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <DebugType>none</DebugType>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../Resources/PiCode-light.png" LogicalName="PiCode-light.png" />
     <EmbeddedResource Include="../Resources/PiCode-dark.png" LogicalName="PiCode-dark.png" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <InterfaceSource Include="../Interface/*;../Resources/PiCode-dark.png;../Resources/PiCode-light.png" />
     <EmbeddedResource Include="../Resources/English.json" LogicalName="English.json" />
     <EmbeddedResource Include="../Resources/platforms.tsv" LogicalName="platforms.tsv" />
   </ItemGroup>
+  <!-- The WebView2 SDK includes a WPF-only assembly incompatible with this WinForms target. -->
+  <Target Name="UseWinFormsWebView" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+  <Target Name="IncludeInterface" BeforeTargets="PrepareForBuild" DependsOnTargets="BuildInterface">
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)PiCode.html" LogicalName="PiCode.html" />
+    </ItemGroup>
+  </Target>
+  <Target Name="BuildInterface" Inputs="@(InterfaceSource)" Outputs="$(IntermediateOutputPath)PiCode.html">
+    <PropertyGroup>
+      <InterfacePython Condition="'$(InterfacePython)' == '' and '$(OS)' == 'Windows_NT'">python</InterfacePython>
+      <InterfacePython Condition="'$(InterfacePython)' == ''">python3</InterfacePython>
+    </PropertyGroup>
+    <Exec Command="&quot;$(InterfacePython)&quot; ../Interface/build.py &quot;$(IntermediateOutputPath)PiCode.html&quot;" />
+  </Target>
 </Project>

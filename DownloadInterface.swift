@@ -149,7 +149,7 @@ final class DownloadFolder: ObservableObject {
         path.isEmpty ? .downloadsDirectory : URL(fileURLWithPath: path, isDirectory: true)
     }
 
-    func choose() {
+    func choose(onSelection: (() -> Void)? = nil) {
         let picker = NSOpenPanel()
         picker.title = tr("选择下载位置")
         picker.prompt = tr("选择文件夹")
@@ -161,6 +161,7 @@ final class DownloadFolder: ObservableObject {
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             if response == .OK, let selected = picker.url {
                 self.path = selected.path
+                onSelection?()
             }
         }
         if let window = NSApp.keyWindow {
@@ -184,7 +185,7 @@ final class DownloadFolder: ObservableObject {
         var isDirectory: ObjCBool = false
         guard files.fileExists(atPath: target.path, isDirectory: &isDirectory),
               isDirectory.boolValue, files.isWritableFile(atPath: target.path) else {
-            problem = tr(tr("无法写入「{0}」。请检查文件夹权限或重新选择下载位置。"), target.path)
+            problem = tr("无法写入「{0}」。请检查文件夹权限或重新选择下载位置。", target.path)
             return
         }
         perform(target)
@@ -459,7 +460,7 @@ struct DownloaderWindow: View {
     }
 }
 
-private struct PlatformsSheet: View {
+struct PlatformsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var names: [String] = []
     @State private var search = ""

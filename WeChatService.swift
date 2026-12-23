@@ -285,11 +285,20 @@ final class WeChatService: ObservableObject {
 
 @MainActor
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
+    static var activeTransfer = false
     let weChat = WeChatService()
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if Self.activeTransfer {
+            let alert = NSAlert()
+            alert.messageText = UserDefaults.standard.string(forKey: "language") == "en" ||
+                (UserDefaults.standard.string(forKey: "language") == nil && Locale.preferredLanguages.first?.hasPrefix("zh") != true)
+                ? "Finish or cancel the download before quitting." : "请等下载完成或取消下载后再退出。"
+            alert.runModal()
+            return .terminateCancel
+        }
         guard weChat.status != .stopped else {
             return weChat.ownsActiveProxy ? .terminateCancel : .terminateNow
         }
