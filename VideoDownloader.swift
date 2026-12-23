@@ -27,7 +27,7 @@ enum DownloadQuality: String, CaseIterable, Sendable {
         return "\(video)+ba/\(video)"
     }
 
-    var unavailableMessage: String { "此视频没有可用的 \(rawValue) 画质，请选「最高可用」或其他画质。" }
+    var unavailableMessage: String { tr("此视频没有可用的 {0} 画质，请选「最高可用」或其他画质。", rawValue) }
 }
 
 enum Downloader {
@@ -101,7 +101,7 @@ enum Downloader {
         let ffprobe = try tool("ffprobe")
         guard let plugins = Bundle.main.resourceURL?.appendingPathComponent("download-plugins"),
               files.isReadableFile(atPath: plugins.appendingPathComponent("douyin/yt_dlp_plugins/extractor/douyin.py").path) else {
-            throw DownloadFailure(message: "缺少视频解析组件，请重新安装视频下载器。")
+            throw DownloadFailure(message: tr("缺少视频解析组件，请重新安装视频下载器。"))
         }
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
         let staging = directory.appendingPathComponent(".video-download-\(UUID().uuidString)")
@@ -139,8 +139,8 @@ enum Downloader {
             }
         } catch let error as DownloadFailure where error.message.contains("Fresh cookies") {
             throw DownloadFailure(message: cookies == .none
-                ? "抖音拒绝了请求。请在系统默认浏览器中打开并播放这条视频后重试。"
-                : "抖音仍拒绝了请求。请在系统默认浏览器中打开并播放这条视频、完成网页验证后重试；若仍失败，可能是 yt-dlp 的抖音解析兼容问题。")
+                ? tr("抖音拒绝了请求。请在系统默认浏览器中打开并播放这条视频后重试。")
+                : tr("抖音仍拒绝了请求。请在系统默认浏览器中打开并播放这条视频、完成网页验证后重试；若仍失败，可能是 yt-dlp 的抖音解析兼容问题。"))
         } catch let error as DownloadFailure where quality.resolution != nil &&
             error.message.contains("Requested format is not available") {
             throw DownloadFailure(message: quality.unavailableMessage)
@@ -148,12 +148,12 @@ enum Downloader {
 
         guard let manifestText = try? String(contentsOf: manifest, encoding: .utf8),
               let record = try? JSONDecoder().decode(DownloadRecord.self, from: Data(manifestText.utf8)) else {
-            throw DownloadFailure(message: "下载完成后没有找到视频文件。请确认链接指向一条具体作品。")
+            throw DownloadFailure(message: tr("下载完成后没有找到视频文件。请确认链接指向一条具体作品。"))
         }
         let input = URL(fileURLWithPath: record.filepath).resolvingSymlinksInPath()
         guard input.deletingLastPathComponent().path == staging.resolvingSymlinksInPath().path,
               try input.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-            throw DownloadFailure(message: "下载结果的文件路径无效。")
+            throw DownloadFailure(message: tr("下载结果的文件路径无效。"))
         }
 
         let metadata = try run(ffprobe, [
@@ -162,7 +162,7 @@ enum Downloader {
         ])
         let media = try JSONDecoder().decode(Media.self, from: metadata)
         guard let video = media.streams.first(where: { $0.codec_type == "video" }) else {
-            throw DownloadFailure(message: "这个链接只提供了音频，找不到视频画面。")
+            throw DownloadFailure(message: tr("这个链接只提供了音频，找不到视频画面。"))
         }
         let audio = media.streams.first { $0.codec_type == "audio" }
         let isGIF = record.isXAnimation && audio == nil
@@ -219,7 +219,7 @@ enum Downloader {
                 "[0:v:0]\(filter)[v];[v][1:v]paletteuse=dither=none:diff_mode=rectangle",
                 "-loop", "0", output.path])
             guard let bytes = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes > 0 else {
-                throw DownloadFailure(message: "GIF 转换失败，未生成有效文件。")
+                throw DownloadFailure(message: tr("GIF 转换失败，未生成有效文件。"))
             }
             if bytes < limit { return output }
             // Keep every frame. Reduce the palette first, then estimate the next size by pixel area.
@@ -229,7 +229,7 @@ enum Downloader {
                 edge = max(32, Int(Double(edge) * ratio))
             }
         }
-        throw DownloadFailure(message: "无法将这条动图压缩到 5 MB 以内。")
+        throw DownloadFailure(message: tr("无法将这条动图压缩到 5 MB 以内。"))
     }
 
     static func supportedExtractors() throws -> [String] {
@@ -247,7 +247,7 @@ enum Downloader {
         if let path = paths.map({ "\($0)/\(name)" }).first(where: FileManager.default.isExecutableFile) {
             return URL(fileURLWithPath: path)
         }
-        throw DownloadFailure(message: "找不到 \(name)。请在终端运行 brew install yt-dlp ffmpeg 后重试。")
+        throw DownloadFailure(message: tr("找不到 {0}。请在终端运行 brew install yt-dlp ffmpeg 后重试。", name))
     }
 
     private static func run(_ executable: URL, _ arguments: [String]) throws -> Data {
@@ -269,11 +269,11 @@ enum Downloader {
         guard process.terminationStatus == 0 else {
             let text = String(decoding: output, as: UTF8.self)
             if text.contains("find-generic-password failed") || text.contains("no key found") {
-                throw DownloadFailure(message: "未能获得浏览器 Cookie 的解密权限。请在本机的钥匙串弹窗中允许访问后重新下载。")
+                throw DownloadFailure(message: tr("未能获得浏览器 Cookie 的解密权限。请在本机的钥匙串弹窗中允许访问后重新下载。"))
             }
             let lines = String(decoding: output, as: UTF8.self).split(whereSeparator: \.isNewline)
             let reason = lines.last(where: { $0.hasPrefix("ERROR:") }) ?? lines.last
-            throw DownloadFailure(message: reason.map(String.init) ?? "\(executable.lastPathComponent) 运行失败。")
+            throw DownloadFailure(message: reason.map(String.init) ?? tr("{0} 运行失败。", executable.lastPathComponent))
         }
         return output
     }
@@ -291,7 +291,7 @@ final class LinkDownload: ObservableObject {
         guard !downloading else { return }
         savedFile = nil
         guard let url = Downloader.webURL(link) else {
-            failure = "未找到视频链接，请粘贴 http:// 或 https:// 链接，或包含链接的分享文字。"
+            failure = tr("未找到视频链接，请粘贴 http:// 或 https:// 链接，或包含链接的分享文字。")
             return
         }
         failure = nil
@@ -314,8 +314,8 @@ private struct VideoDownloaderApp: App {
     @NSApplicationDelegateAdaptor(DesktopAppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("视频下载器", id: "downloader") {
-            DownloaderWindow(service: delegate.weChat)
+        Window(Text(tr("视频下载器")), id: "downloader") {
+            DownloaderWindow()
         }
         .defaultSize(width: 710, height: 445)
         .windowResizability(.contentSize)
@@ -328,7 +328,7 @@ struct Launcher {
         let args = CommandLine.arguments
         if args.count == 3, args[1] == "--verify-link" {
             guard let url = Downloader.webURL(args[2]) else {
-                FileHandle.standardError.write(Data("无效的视频链接。\n".utf8))
+                FileHandle.standardError.write(Data((tr("无效的视频链接。") + "\n").utf8))
                 exit(1)
             }
             print(url.absoluteString)
@@ -337,10 +337,10 @@ struct Launcher {
         if (4...5).contains(args.count), ["--verify-download", "--verify-browser-download"].contains(args[1]) {
             do {
                 guard let url = Downloader.webURL(args[2]) else {
-                    throw DownloadFailure(message: "无效的视频链接。")
+                    throw DownloadFailure(message: tr("无效的视频链接。"))
                 }
                 guard let quality = args.count == 5 ? DownloadQuality(rawValue: args[4]) : .highest else {
-                    throw DownloadFailure(message: "无效的画质选项。")
+                    throw DownloadFailure(message: tr("无效的画质选项。"))
                 }
                 print(try Downloader.download(url, to: URL(fileURLWithPath: args[3]),
                                               cookies: args[1] == "--verify-browser-download" ? .systemDefault : .none,

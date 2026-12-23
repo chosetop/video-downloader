@@ -1,3 +1,4 @@
+using static PingCodeDownloader.Language;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -23,7 +24,7 @@ internal static class DownloadEngine
             var candidate = Path.Combine(folder.Trim('"'), file);
             if (File.Exists(candidate)) return candidate;
         }
-        throw new FileNotFoundException($"找不到 {name}。请将便携包完整解压后，从解压目录打开应用。");
+        throw new FileNotFoundException(T("找不到 {0}。请将便携包完整解压后，从解压目录打开应用。", name));
     }
 
     internal static Uri ParseLink(string text)
@@ -35,7 +36,7 @@ internal static class DownloadEngine
                 candidate = candidate[..^1];
         if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
             (uri.Scheme != "https" && uri.Scheme != "http") || uri.Host.Length == 0 || uri.UserInfo.Length != 0)
-            throw new ArgumentException("未找到有效的视频链接，请粘贴网址或包含网址的分享文字。");
+            throw new ArgumentException(T("未找到有效的视频链接，请粘贴网址或包含网址的分享文字。"));
         return uri;
     }
 
@@ -68,7 +69,7 @@ internal static class DownloadEngine
                 $"[0:v:0]{filter}[v];[v][1:v]paletteuse=dither=none:diff_mode=rectangle",
                 "-loop", "0", output }), token);
             var bytes = new FileInfo(output).Length;
-            if (bytes <= 0) throw new IOException("GIF 转换失败，未生成有效文件。");
+            if (bytes <= 0) throw new IOException(T("GIF 转换失败，未生成有效文件。"));
             if (bytes < limit) return output;
             // Keep all frames. Try fewer colors before reducing the image area.
             if (attempt > 0)
@@ -78,7 +79,7 @@ internal static class DownloadEngine
                 edge = Math.Max(32, (int)(edge * ratio));
             }
         }
-        throw new IOException("无法将这条动图压缩到 5 MB 以内。");
+        throw new IOException(T("无法将这条动图压缩到 5 MB 以内。"));
     }
 
     private static async Task<string> Run(string exe, IEnumerable<string> args, CancellationToken token)
@@ -89,7 +90,7 @@ internal static class DownloadEngine
         };
         start.Environment["PATH"] = Path.Combine(AppContext.BaseDirectory, "tools") + Path.PathSeparator + start.Environment["PATH"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
-        using var child = Process.Start(start) ?? throw new IOException("无法启动 " + Path.GetFileName(exe));
+        using var child = Process.Start(start) ?? throw new IOException(T("无法启动 ") + Path.GetFileName(exe));
         var output = child.StandardOutput.ReadToEndAsync();
         var errors = child.StandardError.ReadToEndAsync();
         using var registration = token.Register(() => {
@@ -103,7 +104,7 @@ internal static class DownloadEngine
         if (child.ExitCode != 0) {
             var lines = stderr.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             var error = lines.LastOrDefault(line => line.StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase));
-            throw new IOException(error ?? lines.LastOrDefault() ?? $"{Path.GetFileName(exe)} 退出，代码 {child.ExitCode}。");
+            throw new IOException(error ?? lines.LastOrDefault() ?? T("{0} 退出，代码 {1}。", Path.GetFileName(exe), child.ExitCode));
         }
         return stdout;
     }
@@ -125,7 +126,7 @@ internal static class DownloadEngine
             token.ThrowIfCancellationRequested();
             var browser = defaultBrowser();
             if (browser == null)
-                throw new LoginRequiredException("网站要求登录，无法识别或使用系统默认浏览器。请选择已登录的浏览器或本站 cookies.txt 后重试。");
+                throw new LoginRequiredException(T("网站要求登录，无法识别或使用系统默认浏览器。请选择已登录的浏览器或本站 cookies.txt 后重试。"));
             onRetry(browser);
             return await Download(text, folder, token, browser, quality: quality);
         }
@@ -152,13 +153,13 @@ internal static class DownloadEngine
     }
 
     private static IOException UnavailableQuality(DownloadQuality quality) =>
-        new($"此视频没有可用的 {(int)quality}p 画质，请选「最高可用」或其他画质。");
+        new(T("此视频没有可用的 {0} 画质，请选「最高可用」或其他画质。", $"{(int)quality}p"));
 
     public static async Task<string> Download(string text, string folder, CancellationToken token,
         string? browser = null, string? cookieFile = null, DownloadQuality quality = DownloadQuality.Highest)
     {
         var link = DownloadUrl(ParseLink(text));
-        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("保存位置不可用，请重新选择文件夹。");
+        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException(T("保存位置不可用，请重新选择文件夹。"));
         var ytdlp = Tool("yt-dlp");
         var ffmpeg = Tool("ffmpeg");
         var ffprobe = Tool("ffprobe");
@@ -189,22 +190,22 @@ internal static class DownloadEngine
                 if (quality != DownloadQuality.Highest && detail.Contains("requested format is not available"))
                     throw UnavailableQuality(quality);
                 if (browser != null && new[] { "cookie", "dpapi", "decrypt", "keyring" }.Any(detail.Contains))
-                    throw new LoginRequiredException("无法使用该浏览器的登录状态。请选择已登录的浏览器或本站 cookies.txt 后重试。");
+                    throw new LoginRequiredException(T("无法使用该浏览器的登录状态。请选择已登录的浏览器或本站 cookies.txt 后重试。"));
                 if (RequiresLogin(detail))
-                    throw new LoginRequiredException(cookieFile != null ? "请确认所选文件为本站有效的 Netscape 格式 cookies.txt，并用有权播放视频的账号重试。"
-                        : "此网站要求登录或验证。请先在浏览器中播放视频，再选择相应的登录方式重试。");
+                    throw new LoginRequiredException(cookieFile != null ? T("请确认所选文件为本站有效的 Netscape 格式 cookies.txt，并用有权播放视频的账号重试。")
+                        : T("此网站要求登录或验证。请先在浏览器中播放视频，再选择相应的登录方式重试。"));
                 throw;
             }
             using var record = JsonDocument.Parse(await File.ReadAllTextAsync(manifest, token));
             var input = Path.GetFullPath(record.RootElement.GetProperty("filepath").GetString()
-                ?? throw new IOException("未找到下载结果。"));
+                ?? throw new IOException(T("未找到下载结果。")));
             if (!string.Equals(Path.GetDirectoryName(input), stage, StringComparison.OrdinalIgnoreCase) || !File.Exists(input))
-                throw new IOException("下载结果路径无效。");
+                throw new IOException(T("下载结果路径无效。"));
             using var data = JsonDocument.Parse(await Run(ffprobe, new[] { "-v", "error", "-show_entries",
                 "stream=codec_type,codec_name,pix_fmt,width,height", "-of", "json", input }, token));
             var streams = data.RootElement.GetProperty("streams").EnumerateArray().ToArray();
             var video = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "video");
-            if (video.ValueKind == JsonValueKind.Undefined) throw new IOException("这条作品只有音频。");
+            if (video.ValueKind == JsonValueKind.Undefined) throw new IOException(T("这条作品只有音频。"));
             var audio = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "audio");
             var isGif = audio.ValueKind == JsonValueKind.Undefined
                 && record.RootElement.TryGetProperty("url", out var url)

@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 
 source = Path(__file__).resolve().parent
-version = "1.6.0"
+version = "1.7.0"
 archive = source.parent / "build" / f"视频下载器 {version} Windows x64 便携版.zip"
 cache = Path(os.environ.get("VIDEO_DOWNLOADER_ASSET_CACHE", Path.home() / ".cache" / "VideoDownloader" / "windows-x64"))
 
@@ -23,10 +23,6 @@ assets = [
      "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
      {ff + "/bin/ffmpeg.exe": "tools/ffmpeg.exe", ff + "/bin/ffprobe.exe": "tools/ffprobe.exe",
       ff + "/LICENSE": "licenses/ffmpeg/LICENSE.txt", ff + "/README.txt": "licenses/ffmpeg/BUILD.txt"}),
-    ("wx_video_download_v261106_windows_x86_64.zip",
-     "https://github.com/ltaoo/wx_channels_download/releases/download/v261106/wx_video_download_v261106_windows_x86_64.zip",
-     "eb35bd64eaa28217571db9b96806aeec6a120137643bbf7d29d46f45d8d06216",
-     {"wx_video_download.exe": "tools/wechat/wx_video_download.exe", "LICENSE": "licenses/wechat/LICENSE.txt"}),
     ("deno-v2.9.8.zip", "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip",
      "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf", {"deno.exe": "tools/deno.exe"}),
     ("deno-LICENSE.txt", "https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md",
@@ -110,7 +106,7 @@ def build():
                         with upstream.open(member) as src, target.open("wb") as dst:
                             shutil.copyfileobj(src, dst)
         add_runtime_notices(root, artifacts)
-        shutil.copyfile(source / "使用说明.txt", root / "使用说明.txt")
+        shutil.copyfile(source / "使用说明.txt", root / "Readme 使用说明.txt")
         shutil.copyfile(source / "第三方组件.txt", root / "licenses" / "第三方组件.txt")
         (root / "licenses" / "upstream-sha256.txt").write_text(
             "".join(f"{checksum}  {url}\n" for _, url, checksum, _ in assets), encoding="utf-8")

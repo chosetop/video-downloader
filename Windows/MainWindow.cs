@@ -1,3 +1,4 @@
+using static PingCodeDownloader.Language;
 using System.Text;
 using System.Diagnostics;
 using System.Reflection;
@@ -17,7 +18,7 @@ internal static class Program
     }
 }
 
-internal sealed record Preferences(string Folder, string? Appearance = null);
+internal sealed record Preferences(string Folder, string? Appearance = null, string? UiLanguage = null);
 
 internal sealed record AppearancePalette(bool Dark)
 {
@@ -45,8 +46,8 @@ internal sealed class MainWindow : Form
     private static readonly string SettingsPath = Path.Combine(UserDir, "preferences.json");
 
     private readonly Panel headerLine = new() { Height = 1, Dock = DockStyle.Top };
-    private readonly PictureBox mark = new() { Size = new Size(110, 29), Anchor = AnchorStyles.Left,
-        SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "PingCode AI" };
+    private readonly PictureBox mark = new() { Size = new Size(110, 33), Anchor = AnchorStyles.Left,
+        SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "PiCode.ai" };
     private readonly Button appearance = CreateButton("");
     private readonly List<Action<AppearancePalette>> themeStyles = new();
     private AppearancePalette theme = new(false);
@@ -103,17 +104,19 @@ internal sealed class MainWindow : Form
     private readonly Button launch = CreateButton("启动组件");
     private readonly ToolTip hints = new();
     private readonly List<Label> folderLabels = new();
-    private readonly Button navLinks = CreateButton("链接下载"), navWeChat = CreateButton("微信视频号");
+    private readonly Button language = CreateButton("");
+    private readonly List<Action> languageBindings = new();
     private Preferences prefs;
     private string? latest;
-    private bool busy, showingWeChat;
+    private bool busy;
     private Process? component;
     private string? activeFolder;
     private readonly System.Windows.Forms.Timer serviceTimer = new() { Interval = 1000 };
 
     public MainWindow()
     {
-        Text = "视频下载器"; Font = new Font("Microsoft YaHei UI", 10);
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Font = new Font("Microsoft YaHei UI", 10);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(710, 445); MinimumSize = new Size(596, 388);
         StartPosition = FormStartPosition.CenterScreen;
@@ -122,15 +125,15 @@ internal sealed class MainWindow : Form
             try {
                 var loaded = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(SettingsPath));
                 if (loaded != null && Path.IsPathFullyQualified(loaded.Folder)) prefs = loaded;
-            } catch (Exception ex) { linkStatus.Text = "未能读取保存位置：" + ex.Message; }
+            } catch (Exception ex) { linkStatus.Text = T("未能读取保存位置：") + ex.Message; }
         }
         theme = new AppearancePalette(UsesDarkAppearance());
         Controls.Add(body);
-        body.Controls.Add(wechat);
+        if (prefs.UiLanguage is "en" or "zh") Language.Current = prefs.UiLanguage;
         body.Controls.Add(links);
         Controls.Add(headerLine);
         BuildHeader();
-        BuildLinks(); BuildWeChat(); UpdateFolder(); SelectPage(false);
+        BuildLinks(); UpdateFolder(); AcceptButton = go; ActiveControl = source;
         OnTheme(p => {
             BackColor = p.Surface;
             ForeColor = p.Ink;
@@ -138,7 +141,7 @@ internal sealed class MainWindow : Form
             source.BackColor = quality.BackColor = p.Field;
             source.ForeColor = quality.ForeColor = p.Ink;
         });
-        UpdateAppearance();
+        ApplyLanguage();
         serviceTimer.Tick += (_, _) => {
             if (component == null || !component.HasExited) return;
             var exit = component.ExitCode;
@@ -147,7 +150,7 @@ internal sealed class MainWindow : Form
             serviceStatus.Text = exit == 0 ? "组件已退出。" : $"组件已退出（代码 {exit}）。请查看组件提示。";
         };
         FormClosing += (_, e) => {
-            if (busy) { e.Cancel = true; MessageBox.Show(this, "文件还在下载或转换，请在完成后关闭窗口。"); }
+            if (busy) { e.Cancel = true; MessageBox.Show(this, T("文件还在下载或转换，请在完成后关闭窗口。")); }
         };
         FormClosed += (_, _) => { hints.Dispose(); loginMenu.Dispose(); serviceTimer.Dispose(); mark.Image?.Dispose(); };
     }
@@ -180,14 +183,13 @@ internal sealed class MainWindow : Form
     {
         theme = new(UsesDarkAppearance());
         foreach (var style in themeStyles) style(theme);
-        UpdateNavigation();
         StyleResult();
-        string label = theme.Dark ? "切换为浅色主题" : "切换为深色主题";
+        string label = theme.Dark ? T("切换为浅色主题") : T("切换为深色主题");
         appearance.Text = theme.Dark ? "☼" : "☾";
         appearance.AccessibleName = label;
         hints.SetToolTip(appearance, label);
 
-        var file = theme.Dark ? "PingCodeAI.png" : "PingCodeAI-Light.png";
+        var file = theme.Dark ? "PiCode-light.png" : "PiCode-dark.png";
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(file)!;
         using var logo = Image.FromStream(stream);
         var previous = mark.Image;
@@ -230,22 +232,23 @@ internal sealed class MainWindow : Form
     {
         var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 56, ColumnCount = 3, RowCount = 1,
             Padding = new Padding(24, 0, 24, 0) };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         Controls.Add(header);
         header.Controls.Add(mark, 0, 0);
-
-        var tabs = Inline();
-        tabs.Dock = DockStyle.None;
-        tabs.Anchor = AnchorStyles.None;
-        tabs.Padding = new Padding(3);
-        tabs.BorderStyle = BorderStyle.FixedSingle;
-        navLinks.AccessibleName = "链接下载";
-        navWeChat.AccessibleName = "微信视频号";
-        AddColumn(tabs, navLinks);
-        AddColumn(tabs, navWeChat);
-        header.Controls.Add(tabs, 1, 0);
+        language.Anchor = AnchorStyles.Right;
+        language.Margin = new Padding(0, 0, 12, 0);
+        StyleButton(language);
+        language.Click += (_, _) => {
+            var next = Language.Current == "en" ? "zh" : "en";
+            if (!Save(prefs with { UiLanguage = next })) return;
+            Language.Current = next;
+            ApplyLanguage();
+            if (latest != null) ShowDownloadStatus(T("下载完成") + "\n" + Path.GetFileName(latest), DownloadStatus.Success);
+            else ClearDownloadError();
+        };
+        header.Controls.Add(language, 1, 0);
 
         appearance.Anchor = AnchorStyles.Right;
         appearance.AutoSize = false;
@@ -256,11 +259,8 @@ internal sealed class MainWindow : Form
             if (Save(prefs with { Appearance = theme.Dark ? "light" : "dark" })) UpdateAppearance();
         };
         header.Controls.Add(appearance, 2, 0);
-        navLinks.Click += (_, _) => SelectPage(false);
-        navWeChat.Click += (_, _) => SelectPage(true);
         OnTheme(p => {
             header.BackColor = p.Surface;
-            tabs.BackColor = p.Paper;
             appearance.BackColor = p.Selected;
             appearance.ForeColor = p.Accent;
             appearance.FlatAppearance.MouseOverBackColor = p.Border;
@@ -269,7 +269,8 @@ internal sealed class MainWindow : Form
 
     private Label CreateLabel(string text, bool emphasized = false)
     {
-        var label = new Label { Text = text, AutoSize = true };
+        var label = new Label { AutoSize = true };
+        languageBindings.Add(() => label.Text = T(text));
         OnTheme(p => label.ForeColor = emphasized ? p.Ink : p.Muted);
         return label;
     }
@@ -359,9 +360,12 @@ internal sealed class MainWindow : Form
         folderLabels.Add(path);
         var change = CreateButton("更改…");
         StyleButton(change);
-        change.AccessibleName = "更改下载位置";
+        languageBindings.Add(() => {
+            change.Text = T("更改…");
+            change.AccessibleName = T("更改下载位置");
+        });
         change.Click += (_, _) => {
-            using var picker = new FolderBrowserDialog { Description = "选择下载位置", UseDescriptionForTitle = true,
+            using var picker = new FolderBrowserDialog { Description = T("选择下载位置"), UseDescriptionForTitle = true,
                 SelectedPath = Directory.Exists(prefs.Folder) ? prefs.Folder : DefaultDownloads(), ShowNewFolderButton = true };
             if (picker.ShowDialog(this) == DialogResult.OK && Save(prefs with { Folder = picker.SelectedPath })) UpdateFolder();
         };
@@ -385,7 +389,7 @@ internal sealed class MainWindow : Form
         try {
             Directory.CreateDirectory(UserDir); File.WriteAllText(staging, JsonSerializer.Serialize(next));
             File.Move(staging, SettingsPath, true); prefs = next; return true;
-        } catch (Exception ex) { MessageBox.Show(this, ex.Message, "无法保存设置"); return false; }
+        } catch (Exception ex) { MessageBox.Show(this, ex.Message, T("无法保存设置")); return false; }
         finally { if (File.Exists(staging)) File.Delete(staging); }
     }
 
@@ -401,26 +405,35 @@ internal sealed class MainWindow : Form
                 : "组件正保存到 " + activeFolder + "。重启组件后会使用新位置。";
     }
 
-    private void SelectPage(bool showWeChat)
+    private void ApplyLanguage()
     {
-        showingWeChat = showWeChat;
-        wechat.Visible = showWeChat; links.Visible = !showWeChat;
-        UpdateNavigation();
-        AcceptButton = showWeChat ? null : go;
-        if (!showWeChat) source.Focus();
+        SuspendLayout();
+        Text = T("视频下载器");
+        language.Text = Language.Current == "en" ? "中文" : "English";
+        hints.SetToolTip(language, T("语言"));
+        source.PlaceholderText = T("粘贴作品链接或分享文字");
+        source.AccessibleName = T("视频链接");
+        go.Text = T("开始下载");
+        paste.Text = T("粘贴");
+        reveal.Text = T("显示文件");
+        progress.AccessibleName = T("下载进度");
+        quality.AccessibleName = T("画质");
+        hints.SetToolTip(paste, T("从剪贴板粘贴视频链接"));
+        hints.SetToolTip(login, T("选择下载时使用的登录方式"));
+        reveal.AccessibleName = T("在文件夹中显示下载文件");
+        int index = quality.SelectedIndex;
+        quality.Items[0] = new QualityChoice(T("最高可用"), DownloadQuality.Highest);
+        quality.SelectedIndex = index;
+        foreach (var apply in languageBindings) apply();
+        UpdateLoginLabel();
+        UpdateAppearance();
+        ResumeLayout(true);
     }
 
-    private void UpdateNavigation()
+    private void UpdateLoginLabel()
     {
-        void StyleTab(Button tab, bool selected) {
-            tab.BackColor = selected ? theme.Selected : theme.Paper;
-            tab.ForeColor = selected ? theme.Accent : theme.Muted;
-            tab.FlatAppearance.MouseOverBackColor = theme.Selected;
-            tab.FlatAppearance.MouseDownBackColor = theme.Border;
-            tab.AccessibleDescription = selected ? "当前页面" : null;
-        }
-        StyleTab(navLinks, !showingWeChat);
-        StyleTab(navWeChat, showingWeChat);
+        login.Text = T("登录 · ") + T(loginChoice.Label);
+        login.AccessibleName = T("登录方式：") + T(loginChoice.Label);
     }
 
     private void BuildLinks()
@@ -437,7 +450,6 @@ internal sealed class MainWindow : Form
         source.Margin = new Padding(0, 0, 8, 0);
         AddColumn(entry, source, stretch: true);
         AddColumn(entry, paste);
-        hints.SetToolTip(paste, "从剪贴板粘贴视频链接");
         AddRow(card, entry, 6);
         paste.Click += (_, _) => PasteLink();
         source.TextChanged += (_, _) => {
@@ -454,7 +466,7 @@ internal sealed class MainWindow : Form
         qualityLabel.Anchor = AnchorStyles.Left;
         qualityLabel.Margin = new Padding(0, 0, 10, 0);
         quality.Anchor = AnchorStyles.Left;
-        quality.Width = 117;
+        quality.Width = 148;
         quality.Margin = Padding.Empty;
         quality.Items.Add(new QualityChoice("最高可用", DownloadQuality.Highest));
         quality.Items.Add(new QualityChoice("1080p", DownloadQuality.P1080));
@@ -475,7 +487,6 @@ internal sealed class MainWindow : Form
         result.Visible = false;
         linkStatus.Anchor = AnchorStyles.Left;
         linkStatus.Margin = Padding.Empty;
-        reveal.AccessibleName = "在文件夹中显示下载文件";
         reveal.Margin = new Padding(8, 0, 0, 0);
         AddColumn(result, linkStatus, stretch: true);
         AddColumn(result, reveal);
@@ -486,12 +497,11 @@ internal sealed class MainWindow : Form
 
         var utilities = Inline();
         var platforms = CreateButton("支持平台");
+        languageBindings.Add(() => platforms.Text = T("支持平台"));
         StyleButton(platforms, link: true);
         platforms.Click += (_, _) => { using var form = new PlatformsForm(theme); form.ShowDialog(this); };
         login.Anchor = AnchorStyles.Right;
         StyleButton(login, link: true);
-        hints.SetToolTip(login, "选择下载时使用的登录方式");
-        login.AccessibleName = "登录方式：自动";
         AddColumn(utilities, platforms);
         AddColumn(utilities, login, stretch: true);
         AddRow(page, utilities, 10);
@@ -503,14 +513,14 @@ internal sealed class MainWindow : Form
         try {
             var text = Clipboard.GetText();
             if (string.IsNullOrWhiteSpace(text)) {
-                ShowDownloadStatus("剪贴板里没有文字。请先复制视频链接。", DownloadStatus.Error);
+                ShowDownloadStatus(T("剪贴板里没有文字。请先复制视频链接。"), DownloadStatus.Error);
             } else {
                 source.Text = text.ReplaceLineEndings(" ");
                 source.SelectionStart = source.TextLength;
                 ClearDownloadStatus();
             }
         } catch (ExternalException) {
-            ShowDownloadStatus("暂时无法读取剪贴板。请再试一次。", DownloadStatus.Error);
+            ShowDownloadStatus(T("暂时无法读取剪贴板。请再试一次。"), DownloadStatus.Error);
         }
         source.Focus();
     }
@@ -519,7 +529,7 @@ internal sealed class MainWindow : Form
     {
         if (latest == null) return;
         if (!File.Exists(latest)) {
-            ShowDownloadStatus("找不到下载文件，文件可能已移动。", DownloadStatus.Error);
+            ShowDownloadStatus(T("找不到下载文件，文件可能已移动。"), DownloadStatus.Error);
             return;
         }
         try {
@@ -527,18 +537,18 @@ internal sealed class MainWindow : Form
             start.Arguments = "/select,\"" + latest + "\"";
             Process.Start(start);
         } catch (System.ComponentModel.Win32Exception) {
-            ShowDownloadStatus("无法打开文件夹。\n" + Path.GetDirectoryName(latest), DownloadStatus.Error);
+            ShowDownloadStatus(T("无法打开文件夹。") + "\n" + Path.GetDirectoryName(latest), DownloadStatus.Error);
         }
     }
 
     private void BuildLoginMenu()
     {
-        void AddChoice(LoginChoice choice, string? menuLabel = null) {
-            var item = new ToolStripMenuItem(menuLabel ?? choice.Label) { Checked = choice == Automatic };
+        void AddChoice(LoginChoice choice, string? menuLabel = null, bool isDefault = false) {
+            var item = new ToolStripMenuItem { Checked = choice == Automatic };
+            languageBindings.Add(() => item.Text = T(menuLabel ?? choice.Label) + (isDefault ? T("（系统默认）") : ""));
             item.Click += (_, _) => {
                 loginChoice = choice;
-                login.Text = "登录 · " + choice.Label;
-                login.AccessibleName = "登录方式：" + choice.Label;
+                UpdateLoginLabel();
                 foreach (var entry in loginMenu.Items.OfType<ToolStripMenuItem>())
                     entry.Checked = entry == item;
                 ClearDownloadError();
@@ -551,7 +561,7 @@ internal sealed class MainWindow : Form
         var defaultId = DefaultBrowser();
         foreach (var browser in browsers)
             AddChoice(new LoginChoice(browser.Name, browser.Id),
-                browser.Id == defaultId ? browser.Name + "（系统默认）" : browser.Name);
+                isDefault: browser.Id == defaultId);
         loginMenu.Items.Add(new ToolStripSeparator());
         AddChoice(new LoginChoice("Cookie 文件", FromFile: true), "选择本站 cookies.txt…");
         login.Click += (_, _) => OpenLoginMenu();
@@ -614,7 +624,7 @@ internal sealed class MainWindow : Form
     private void CheckFolder()
     {
         if (prefs.Folder == DefaultDownloads()) Directory.CreateDirectory(prefs.Folder);
-        if (!Directory.Exists(prefs.Folder)) throw new DirectoryNotFoundException("保存位置不可用，请点击「更改…」。");
+        if (!Directory.Exists(prefs.Folder)) throw new DirectoryNotFoundException(T("保存位置不可用，请点击「更改…」。"));
     }
 
     private async Task Download()
@@ -624,27 +634,27 @@ internal sealed class MainWindow : Form
         var selectedQuality = ((QualityChoice)quality.SelectedItem!).Value;
         string? cookieFile = null;
         if (choice.FromFile) {
-            using var picker = new OpenFileDialog { Title = "选择自己为此网站导出的 Netscape 格式 cookies.txt",
-                Filter = "Cookie 文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*", RestoreDirectory = true };
+            using var picker = new OpenFileDialog { Title = T("选择自己为此网站导出的 Netscape 格式 cookies.txt"),
+                Filter = T("Cookie 文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*"), RestoreDirectory = true };
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             cookieFile = picker.FileName;
         }
         bool chooseLogin = false;
         ClearDownloadStatus();
         busy = true;
-        go.Enabled = source.Enabled = paste.Enabled = login.Enabled = quality.Enabled = false;
-        go.Text = "正在下载…";
+        language.Enabled = go.Enabled = source.Enabled = paste.Enabled = login.Enabled = quality.Enabled = false;
+        go.Text = T("正在下载…");
         progress.Visible = true;
         try {
             CheckFolder();
             latest = choice == Automatic
                 ? await DownloadEngine.DownloadAutomatic(source.Text, prefs.Folder, CancellationToken.None,
                     DefaultBrowser, id => ShowDownloadStatus(
-                        $"正在使用 {browsers.First(b => b.Id == id).Name} 的登录状态重试…", DownloadStatus.Notice),
+                        T("正在使用 {0} 的登录状态重试…", browsers.First(b => b.Id == id).Name), DownloadStatus.Notice),
                     quality: selectedQuality)
                 : await DownloadEngine.Download(source.Text, prefs.Folder, CancellationToken.None, choice.Browser, cookieFile,
                     quality: selectedQuality);
-            ShowDownloadStatus("下载完成\n" + Path.GetFileName(latest), DownloadStatus.Success);
+            ShowDownloadStatus(T("下载完成") + "\n" + Path.GetFileName(latest), DownloadStatus.Success);
         } catch (LoginRequiredException ex) {
             ShowDownloadStatus(ex.Message, DownloadStatus.Error);
             chooseLogin = true;
@@ -653,8 +663,8 @@ internal sealed class MainWindow : Form
         } finally {
             busy = false;
             progress.Visible = false;
-            go.Text = "开始下载";
-            source.Enabled = paste.Enabled = login.Enabled = quality.Enabled = true;
+            go.Text = T("开始下载");
+            language.Enabled = source.Enabled = paste.Enabled = login.Enabled = quality.Enabled = true;
             go.Enabled = !string.IsNullOrWhiteSpace(source.Text);
             if (chooseLogin && links.Visible) { login.Focus(); OpenLoginMenu(); }
         }

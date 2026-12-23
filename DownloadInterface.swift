@@ -151,8 +151,8 @@ final class DownloadFolder: ObservableObject {
 
     func choose() {
         let picker = NSOpenPanel()
-        picker.title = "选择下载位置"
-        picker.prompt = "选择文件夹"
+        picker.title = tr("选择下载位置")
+        picker.prompt = tr("选择文件夹")
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
         picker.canCreateDirectories = true
@@ -184,7 +184,7 @@ final class DownloadFolder: ObservableObject {
         var isDirectory: ObjCBool = false
         guard files.fileExists(atPath: target.path, isDirectory: &isDirectory),
               isDirectory.boolValue, files.isWritableFile(atPath: target.path) else {
-            problem = "无法写入「" + target.path + "」。请检查文件夹权限或重新选择下载位置。"
+            problem = tr(tr("无法写入「{0}」。请检查文件夹权限或重新选择下载位置。"), target.path)
             return
         }
         perform(target)
@@ -196,16 +196,16 @@ private struct FolderRow: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            Text("保存到").font(.body.weight(.medium))
+            Text(tr("保存到")).font(.body.weight(.medium))
             Image(systemName: "folder").foregroundStyle(Brand.secondary).accessibilityHidden(true)
             Text((folder.url.path as NSString).abbreviatingWithTildeInPath)
                 .foregroundStyle(Brand.secondary)
                 .lineLimit(1).truncationMode(.middle)
                 .help(folder.url.path)
             Spacer(minLength: 4)
-            Button("更改…") { folder.choose() }
+            Button(tr("更改…")) { folder.choose() }
                 .buttonStyle(SecondaryStyle())
-                .accessibilityLabel("更改下载位置")
+                .accessibilityLabel(tr("更改下载位置"))
         }
     }
 }
@@ -256,34 +256,34 @@ private struct LinksPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PanelHeading(title: "下载视频", subtitle: "视频保存为 MP4，X 动图自动存为 5 MB 以内的 GIF。")
+            PanelHeading(title: tr("下载视频"), subtitle: tr("视频保存为 MP4，X 动图自动存为 5 MB 以内的 GIF。"))
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("视频链接").font(.body.weight(.medium))
+                    Text(tr("视频链接")).font(.body.weight(.medium))
                     HStack(spacing: 8) {
                         HStack(spacing: 8) {
                             Image(systemName: "link").foregroundStyle(Brand.secondary).accessibilityHidden(true)
-                            TextField("粘贴作品链接或分享文字", text: $download.link)
+                            TextField(tr("粘贴作品链接或分享文字"), text: $download.link)
                                 .textFieldStyle(.plain).focused($focused)
-                                .accessibilityLabel("视频链接")
+                                .accessibilityLabel(tr("视频链接"))
                                 .onSubmit(start)
                         }
                         .padding(.horizontal, 11).frame(height: 38)
                         .background(Brand.field, in: RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(focused ? Brand.orange : Brand.border)
                             .allowsHitTesting(false))
-                        Button("粘贴", action: paste)
+                        Button(tr("粘贴"), action: paste)
                             .buttonStyle(SecondaryStyle())
-                            .help("从剪贴板粘贴视频链接")
+                            .help(tr("从剪贴板粘贴视频链接"))
                     }
                     .disabled(download.downloading)
                 }
                 FolderRow(folder: folder).disabled(download.downloading)
                 Rectangle().fill(Brand.border).frame(height: 1)
                 HStack {
-                    Picker("画质", selection: $download.quality) {
+                    Picker(tr("画质"), selection: $download.quality) {
                         ForEach(DownloadQuality.allCases, id: \.self) { quality in
-                            Text(quality.rawValue).tag(quality)
+                            Text(tr(quality.rawValue)).tag(quality)
                         }
                     }
                     .pickerStyle(.menu)
@@ -294,10 +294,10 @@ private struct LinksPanel: View {
                         if download.downloading {
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.small)
-                                Text("正在下载…")
+                                Text(tr("正在下载…"))
                             }
                         } else {
-                            Label("开始下载", systemImage: "arrow.down.to.line")
+                            Label(tr("开始下载"), systemImage: "arrow.down.to.line")
                         }
                     }
                     .buttonStyle(PrimaryStyle())
@@ -308,7 +308,7 @@ private struct LinksPanel: View {
 
             result
 
-            Button("支持平台") { showingPlatforms = true }
+            Button(tr("支持平台")) { showingPlatforms = true }
                 .buttonStyle(.plain)
                 .foregroundStyle(Brand.orange)
         }
@@ -335,14 +335,14 @@ private struct LinksPanel: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(Brand.success).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("下载完成").font(.callout.weight(.semibold)).foregroundStyle(Brand.success)
+                    Text(tr("下载完成")).font(.callout.weight(.semibold)).foregroundStyle(Brand.success)
                     Text(file.lastPathComponent).font(.callout).foregroundStyle(Brand.secondary)
                         .lineLimit(1).truncationMode(.middle).help(file.lastPathComponent)
                 }
                 Spacer()
-                Button("显示文件") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                Button(tr("显示文件")) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
                     .buttonStyle(SecondaryStyle())
-                    .accessibilityLabel("在 Finder 中显示下载文件")
+                    .accessibilityLabel(tr("在 Finder 中显示下载文件"))
             }
             .padding(11)
             .background(Brand.successBackground, in: RoundedRectangle(cornerRadius: 8))
@@ -353,7 +353,7 @@ private struct LinksPanel: View {
         focused = true
         guard let text = NSPasteboard.general.string(forType: .string),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            download.failure = "剪贴板里没有文字。请先复制视频链接。"
+            download.failure = tr("剪贴板里没有文字。请先复制视频链接。")
             return
         }
         download.failure = nil
@@ -367,18 +367,10 @@ private struct LinksPanel: View {
 }
 
 struct DownloaderWindow: View {
-    @ObservedObject var service: WeChatService
     @StateObject private var download = LinkDownload()
     @StateObject private var folder = DownloadFolder()
     @AppStorage("appearance") private var appearance = ""
-    @State private var page = Page.links
-
-    private enum Page: String, CaseIterable {
-        case links = "链接下载"
-        case wechat = "微信视频号"
-
-        var symbol: String { self == .links ? "link" : "play.rectangle" }
-    }
+    @AppStorage("language") private var language = AppLanguage.system
 
     private var preferredScheme: ColorScheme? {
         switch appearance {
@@ -390,29 +382,28 @@ struct DownloaderWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Navigation(page: $page, appearance: $appearance)
+            Navigation(language: $language, appearance: $appearance)
             Rectangle().fill(Brand.border).frame(height: 1)
             ScrollView {
-                if page == .links {
-                    LinksPanel(download: download, folder: folder)
-                } else {
-                    WeChatWindow(service: service, folder: folder)
-                }
+                LinksPanel(download: download, folder: folder)
+                    .id(language)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 580, idealWidth: 710, maxWidth: 980, minHeight: 368, idealHeight: 445, maxHeight: 780)
         .background(Brand.surface).foregroundStyle(Brand.ink)
         .preferredColorScheme(preferredScheme).tint(Brand.orange)
-        .alert("下载位置不可用", isPresented: Binding(get: { folder.problem != nil },
+        .navigationTitle(language == "en" ? "Video Downloader" : "视频下载器")
+        .onChange(of: language) { _ in download.failure = nil }
+        .alert(tr("下载位置不可用"), isPresented: Binding(get: { folder.problem != nil },
                                                set: { if !$0 { folder.problem = nil } })) {
-            Button("更改位置…") { folder.choose() }
-            Button("取消", role: .cancel) {}
+            Button(tr("更改位置…")) { folder.choose() }
+            Button(tr("取消"), role: .cancel) {}
         } message: { Text(folder.problem ?? "") }
     }
 
     private struct Navigation: View {
-        @Binding var page: Page
+        @Binding var language: String
         @Binding var appearance: String
         @Environment(\.colorScheme) private var scheme
 
@@ -420,47 +411,38 @@ struct DownloaderWindow: View {
             HStack(spacing: 14) {
                 logo.frame(width: 118, alignment: .leading)
                 Spacer(minLength: 0)
-                HStack(spacing: 3) {
-                    ForEach(Page.allCases, id: \.self) { item in
-                        Button {
-                            page = item
-                        } label: {
-                            Label(item.rawValue, systemImage: item.symbol)
-                                .font(.callout.weight(.medium))
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .foregroundStyle(page == item ? Brand.orange : Brand.secondary)
-                                .background(page == item ? Brand.selected : .clear, in: Capsule())
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(page == item ? .isSelected : [])
-                    }
+                Button {
+                    language = language == "en" ? "zh" : "en"
+                } label: {
+                    Label(language == "en" ? "中文" : "English", systemImage: "globe")
+                        .font(.body.weight(.medium)).foregroundStyle(Brand.ink)
+                        .padding(.horizontal, 10).frame(height: 32)
+                        .background(Brand.paper, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Brand.border))
                 }
-                .padding(3)
-                .background(Brand.paper, in: Capsule())
-                .overlay(Capsule().strokeBorder(Brand.border).allowsHitTesting(false))
-                Spacer(minLength: 0)
-                appearanceButton.frame(width: 118, alignment: .trailing)
+                .buttonStyle(.plain)
+                .help(tr("语言"))
+                appearanceButton
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 11)
         }
 
         private var logo: some View {
-            let name = scheme == .dark ? "PingCodeAI" : "PingCodeAI-Light"
+            let name = scheme == .dark ? "PiCode-light" : "PiCode-dark"
             return Group {
                 if let image = Bundle.main.image(forResource: name) {
                     Image(nsImage: image).resizable().scaledToFit().frame(width: 110)
-                        .accessibilityLabel("PingCode AI")
+                        .accessibilityLabel("PiCode.ai")
                 } else {
-                    Text("PingCode AI").font(.callout.weight(.semibold))
+                    Text("PiCode.ai").font(.callout.weight(.semibold))
                 }
             }
         }
 
         private var appearanceButton: some View {
             let isDark = scheme == .dark
-            let label = isDark ? "切换为浅色主题" : "切换为深色主题"
+            let label = isDark ? tr("切换为浅色主题") : tr("切换为深色主题")
             return Button {
                 appearance = isDark ? "light" : "dark"
             } label: {
@@ -493,7 +475,7 @@ private struct PlatformsSheet: View {
     }()
 
     private func label(_ name: String) -> String {
-        aliases[name.lowercased()] ?? name
+        aliases[name.lowercased()].map { tr($0) } ?? name
     }
 
     private var filtered: [String] {
@@ -504,23 +486,23 @@ private struct PlatformsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("支持平台").font(.title2.bold())
+                Text(tr("支持平台")).font(.title2.bold())
                 Spacer()
-                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("完成")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("搜索可下载的平台。部分作品需要登录。")
+            Text(tr("搜索可下载的平台。部分作品需要登录。"))
                 .font(.callout).foregroundStyle(Brand.secondary)
-            TextField("搜索平台，如 B站、抖音、YouTube", text: $search)
-                .accessibilityLabel("搜索支持平台")
-            if loading { ProgressView("正在读取平台…") }
+            TextField(tr("搜索平台，如 B站、抖音、YouTube"), text: $search)
+                .accessibilityLabel(tr("搜索支持平台"))
+            if loading { ProgressView(tr("正在读取平台…")) }
             else if let error { Text(error).foregroundStyle(Brand.orange) }
-            else if filtered.isEmpty { Text("没有匹配的平台").foregroundStyle(Brand.secondary) }
+            else if filtered.isEmpty { Text(tr("没有匹配的平台")).foregroundStyle(Brand.secondary) }
             else {
                 List(filtered, id: \.self) { name in
                     HStack {
                         Text(label(name))
                         Spacer()
-                        if label(name) != name { Text(name).font(.caption).foregroundStyle(Brand.secondary) }
+                        if label(name).lowercased() != name.lowercased() { Text(name).font(.caption).foregroundStyle(Brand.secondary) }
                     }
                 }.listStyle(.plain)
             }
@@ -535,7 +517,7 @@ private struct PlatformsSheet: View {
                     let a = aliases[$0.lowercased()] != nil, b = aliases[$1.lowercased()] != nil
                     return a == b ? $0.localizedCaseInsensitiveCompare($1) == .orderedAscending : a
                 }
-                if names.isEmpty { error = "当前 yt-dlp 未返回解析器列表。" }
+                if names.isEmpty { error = tr("当前 yt-dlp 未返回解析器列表。") }
             } catch { self.error = error.localizedDescription }
             loading = false
         }

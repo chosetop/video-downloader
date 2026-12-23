@@ -12,7 +12,7 @@ if [[ -z ${SDKROOT:-} && -d "$developer_dir/SDKs/MacOSX.sdk" ]]; then
 fi
 
 build_binary() {
-  swiftc -parse-as-library -O -target "$1-apple-macosx13.0" VideoDownloader.swift BrowserCookies.swift WeChatService.swift DownloadInterface.swift -o "$2"
+  swiftc -parse-as-library -O -target "$1-apple-macosx13.0" VideoDownloader.swift Language.swift BrowserCookies.swift WeChatService.swift DownloadInterface.swift -o "$2"
 }
 
 binary="$app/Contents/MacOS/VideoDownloader"
@@ -22,9 +22,20 @@ mkdir -p "$app/Contents/Resources/egolite-plugins/egolite/yt_dlp_plugins/extract
 mkdir -p "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extractor"
 /usr/bin/install -m 644 download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py \
   "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py"
-/usr/bin/install -m 644 Resources/PingCodeAI.png Resources/PingCodeAI-Light.png "$app/Contents/Resources/"
+/usr/bin/install -m 644 Resources/PiCode-dark.png Resources/PiCode-light.png Resources/PiCode.icns Resources/English.json "$app/Contents/Resources/"
 /usr/bin/install -m 644 Resources/platforms.tsv "$app/Contents/Resources/platforms.tsv"
-rm -f "$app/Contents/Resources/credits.json"
+rm -f "$app/Contents/Resources/credits.json" "$app/Contents/Resources/PingCodeAI.png" "$app/Contents/Resources/PingCodeAI-Light.png"
+mkdir -p "$app/Contents/Resources/"{en,zh-Hans}.lproj
+cat > "$app/Contents/Resources/en.lproj/InfoPlist.strings" <<'EN'
+"CFBundleName" = "Video Downloader";
+"CFBundleDisplayName" = "Video Downloader";
+"NSDownloadsFolderUsageDescription" = "Save videos and GIFs to your Downloads folder.";
+EN
+cat > "$app/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'ZH'
+"CFBundleName" = "视频下载器";
+"CFBundleDisplayName" = "视频下载器";
+"NSDownloadsFolderUsageDescription" = "将视频和动图保存到「下载」文件夹。";
+ZH
 if [[ ${1:-} == --universal ]]; then
   slices=$(mktemp -d "${TMPDIR:-/tmp}/video-downloader-build.XXXXXX")
   trap 'rm -R -- "$slices"' EXIT
@@ -44,9 +55,11 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>VideoDownloader</string>
     <key>CFBundleName</key><string>视频下载器</string>
     <key>CFBundleDisplayName</key><string>视频下载器</string>
+    <key>CFBundleIconFile</key><string>PiCode.icns</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.6.0</string>
-    <key>CFBundleVersion</key><string>14</string>
+    <key>CFBundleShortVersionString</key><string>1.7.0</string>
+    <key>CFBundleVersion</key><string>15</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSDownloadsFolderUsageDescription</key><string>将视频保存到「下载」文件夹。</string>
     <key>NSHighResolutionCapable</key><true/>
