@@ -18,6 +18,11 @@ with TemporaryDirectory(prefix="video-downloader-check-") as tmp:
         "-c:a", "libopus", source / "test.webm",
     ], check=True)
 
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-i", source / "test.webm", "-an", "-c:v", "libx264",
+        "-pix_fmt", "yuv420p", source / "silent.mp4",
+    ], check=True)
+
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=source)) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:
@@ -38,6 +43,15 @@ with TemporaryDirectory(prefix="video-downloader-check-") as tmp:
             assert {(s["codec_type"], s["codec_name"]) for s in json.loads(metadata)["streams"]} == {
                 ("video", "h264"), ("audio", "aac"),
             }
+            # Silent videos are not necessarily X animations.
+            url = url.replace("test.webm", "silent.mp4")
+            silent = Path(subprocess.check_output(
+                [binary, "--verify-download", url, output], text=True, timeout=60).strip())
+            assert silent.suffix == ".mp4" and silent.read_bytes() == (source / "silent.mp4").read_bytes()
+            unavailable = subprocess.run([binary, "--verify-download", url, output, "1080p"],
+                                         capture_output=True, text=True, timeout=60)
+            assert unavailable.returncode == 1 and "1080p" in unavailable.stderr
+            assert set(output.iterdir()) == {first, second, silent}
         finally:
             server.shutdown()
 

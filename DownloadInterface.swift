@@ -256,7 +256,7 @@ private struct LinksPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PanelHeading(title: "下载视频", subtitle: "将在线视频保存为 MP4。")
+            PanelHeading(title: "下载视频", subtitle: "视频保存为 MP4，X 动图自动存为 5 MB 以内的 GIF。")
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("视频链接").font(.body.weight(.medium))

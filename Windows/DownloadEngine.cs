@@ -39,6 +39,48 @@ internal static class DownloadEngine
         return uri;
     }
 
+    // yt-dlp rejects /video/1 for animated GIFs. Only normalize the first item on X posts.
+    internal static Uri DownloadUrl(Uri link)
+    {
+        if (!Regex.IsMatch(link.Host, @"(^|\.)(x|twitter)\.com$", RegexOptions.IgnoreCase)
+            || !Regex.IsMatch(link.AbsolutePath, @"/status/[0-9]+/video/1/?$")) return link;
+        return new UriBuilder(link) { Path = Regex.Replace(link.AbsolutePath, @"/video/1/?$", "") }.Uri;
+    }
+
+    internal static async Task<string> MakeGif(string input, string ffmpeg, int longEdge, CancellationToken token)
+    {
+        const long limit = 5_000_000;
+        var stage = Path.GetDirectoryName(input)!;
+        var palette = Path.Combine(stage, "palette.png");
+        var output = Path.Combine(stage, "animation.gif");
+        var args = new[] { "-v", "error", "-nostdin", "-xerror", "-y", "-i", input };
+        var edge = longEdge;
+        for (var attempt = 0; attempt < 9; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            var colors = attempt == 0 ? 256 : 128;
+            var filter = edge == longEdge ? "null"
+                : $"scale={edge}:{edge}:force_original_aspect_ratio=decrease:flags=lanczos";
+            // Build the palette separately to avoid buffering every frame in memory.
+            await Run(ffmpeg, args.Concat(new[] { "-vf", $"{filter},palettegen=max_colors={colors}",
+                "-frames:v", "1", palette }), token);
+            await Run(ffmpeg, args.Concat(new[] { "-i", palette, "-filter_complex",
+                $"[0:v:0]{filter}[v];[v][1:v]paletteuse=dither=none:diff_mode=rectangle",
+                "-loop", "0", output }), token);
+            var bytes = new FileInfo(output).Length;
+            if (bytes <= 0) throw new IOException("GIF 转换失败，未生成有效文件。");
+            if (bytes < limit) return output;
+            // Keep all frames. Try fewer colors before reducing the image area.
+            if (attempt > 0)
+            {
+                if (edge <= 32) break;
+                var ratio = Math.Clamp(Math.Sqrt((double)limit / bytes) * 0.96, 0.5, 0.9);
+                edge = Math.Max(32, (int)(edge * ratio));
+            }
+        }
+        throw new IOException("无法将这条动图压缩到 5 MB 以内。");
+    }
+
     private static async Task<string> Run(string exe, IEnumerable<string> args, CancellationToken token)
     {
         var start = new ProcessStartInfo(exe) {
@@ -115,7 +157,7 @@ internal static class DownloadEngine
     public static async Task<string> Download(string text, string folder, CancellationToken token,
         string? browser = null, string? cookieFile = null, DownloadQuality quality = DownloadQuality.Highest)
     {
-        var link = ParseLink(text);
+        var link = DownloadUrl(ParseLink(text));
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("保存位置不可用，请重新选择文件夹。");
         var ytdlp = Tool("yt-dlp");
         var ffmpeg = Tool("ffmpeg");
@@ -127,10 +169,10 @@ internal static class DownloadEngine
             var manifest = Path.Combine(stage, "result.jsonl");
             var argsDownload = new List<string> { "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--playlist-items", "1", "--no-progress",
                 "--quiet", "--no-color", "--no-simulate", "--encoding", "utf-8", "--socket-timeout", "20", "--ffmpeg-location", ffmpeg,
-                "--format", Format(quality), "--format-sort-force",
+                "--format", Format(quality) + """/b*[url^="https://video.twimg.com/tweet_video/"]""", "--format-sort-force",
                 "--format-sort", "res,quality,lang,fps,hdr:12,vcodec:h264,acodec:aac",
                 "--windows-filenames", "-P", stage, "-o", "%(title).100B [%(id).32B].%(ext)s",
-                "--print-to-file", "after_move:%(filepath)j", manifest };
+                "--print-to-file", "after_move:%(.{filepath,url})j", manifest };
             if (cookieFile != null) {
                 // yt-dlp writes its cookie jar back on exit. Keep the selected file intact.
                 cookieCopy = Path.GetTempFileName();
@@ -153,7 +195,8 @@ internal static class DownloadEngine
                         : "此网站要求登录或验证。请先在浏览器中播放视频，再选择相应的登录方式重试。");
                 throw;
             }
-            var input = Path.GetFullPath(JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(manifest, token))
+            using var record = JsonDocument.Parse(await File.ReadAllTextAsync(manifest, token));
+            var input = Path.GetFullPath(record.RootElement.GetProperty("filepath").GetString()
                 ?? throw new IOException("未找到下载结果。"));
             if (!string.Equals(Path.GetDirectoryName(input), stage, StringComparison.OrdinalIgnoreCase) || !File.Exists(input))
                 throw new IOException("下载结果路径无效。");
@@ -162,16 +205,22 @@ internal static class DownloadEngine
             var streams = data.RootElement.GetProperty("streams").EnumerateArray().ToArray();
             var video = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "video");
             if (video.ValueKind == JsonValueKind.Undefined) throw new IOException("这条作品只有音频。");
-            if (quality != DownloadQuality.Highest &&
-                (!video.TryGetProperty("width", out var width) || !video.TryGetProperty("height", out var height)
-                 || Math.Min(width.GetInt32(), height.GetInt32()) != (int)quality))
-                throw UnavailableQuality(quality);
             var audio = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "audio");
+            var isGif = audio.ValueKind == JsonValueKind.Undefined
+                && record.RootElement.TryGetProperty("url", out var url)
+                && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var source)
+                && source.Host == "video.twimg.com" && source.AbsolutePath.StartsWith("/tweet_video/", StringComparison.Ordinal);
+            var width = video.TryGetProperty("width", out var w) ? w.GetInt32() : 0;
+            var height = video.TryGetProperty("height", out var h) ? h.GetInt32() : 0;
+            if (!isGif && quality != DownloadQuality.Highest && Math.Min(width, height) != (int)quality)
+                throw UnavailableQuality(quality);
             var copyVideo = video.GetProperty("codec_name").GetString() == "h264" &&
                 video.TryGetProperty("pix_fmt", out var pix) && pix.GetString() == "yuv420p";
             var copyAudio = audio.ValueKind == JsonValueKind.Undefined || audio.GetProperty("codec_name").GetString() == "aac";
             var result = input;
-            if (!copyVideo || !copyAudio || !Path.GetExtension(input).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
+            if (isGif)
+                result = await MakeGif(input, ffmpeg, Math.Max(width, height), token);
+            else if (!copyVideo || !copyAudio || !Path.GetExtension(input).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
             {
                 result = Path.Combine(stage, Guid.NewGuid() + ".mp4");
                 var args = new List<string> { "-v", "error", "-nostdin", "-xerror", "-i", input, "-map", "0:v:0", "-map", "0:a:0?" };
@@ -182,9 +231,10 @@ internal static class DownloadEngine
                 await Run(ffmpeg, args, token);
             }
             var stem = Path.GetFileNameWithoutExtension(input);
+            var extension = isGif ? ".gif" : ".mp4";
             for (var n = 1; ; n++)
             {
-                var dest = Path.Combine(folder, n == 1 ? stem + ".mp4" : $"{stem} ({n}).mp4");
+                var dest = Path.Combine(folder, n == 1 ? stem + extension : $"{stem} ({n}){extension}");
                 try { File.Move(result, dest); return dest; }
                 catch (IOException) when (File.Exists(dest)) { }
             }

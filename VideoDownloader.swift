@@ -31,6 +31,30 @@ enum DownloadQuality: String, CaseIterable, Sendable {
 }
 
 enum Downloader {
+    private struct DownloadRecord: Decodable {
+        let filepath: String
+        let url: String?
+
+        var isXAnimation: Bool {
+            guard let url, let source = URL(string: url) else { return false }
+            return source.host?.lowercased() == "video.twimg.com" && source.path.hasPrefix("/tweet_video/")
+        }
+    }
+
+    private static func isXLink(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return ["x.com", "twitter.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    // yt-dlp rejects animated GIFs with /video/1. The post itself selects the first media item.
+    // Keep explicit selections of later videos intact.
+    static func downloadURL(_ url: URL) -> URL {
+        guard isXLink(url),
+              url.path.range(of: #"/status/[0-9]+/video/1/?$"#, options: .regularExpression) != nil
+        else { return url }
+        return url.deletingLastPathComponent().deletingLastPathComponent()
+    }
+
     private struct Media: Decodable {
         struct Stream: Decodable {
             let codec_type: String
@@ -75,7 +99,6 @@ enum Downloader {
         let ytDlp = try tool("yt-dlp")
         let ffmpeg = try tool("ffmpeg")
         let ffprobe = try tool("ffprobe")
-        let cookieArguments = try cookies.arguments()
         guard let plugins = Bundle.main.resourceURL?.appendingPathComponent("download-plugins"),
               files.isReadableFile(atPath: plugins.appendingPathComponent("douyin/yt_dlp_plugins/extractor/douyin.py").path) else {
             throw DownloadFailure(message: "缺少视频解析组件，请重新安装视频下载器。")
@@ -86,18 +109,34 @@ enum Downloader {
                                   attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: staging) }
 
+        // A GIF has only one source size, independent of the video quality picker.
+        let format = quality.format + #"/b*[url^="https://video.twimg.com/tweet_video/"]"#
         let manifest = staging.appendingPathComponent("result.jsonl")
-        do {
+        func fetch(_ source: BrowserCookies) throws {
+            let cookieArguments = try source.arguments()
             _ = try run(ytDlp, [
                 "--ignore-config", "--no-playlist", "--playlist-items", "1",
                 "--no-simulate", "--no-progress", "--no-color", "--no-mtime",
                 "--socket-timeout", "20", "--ffmpeg-location", ffmpeg.path,
-                "--format", quality.format, "--format-sort-force",
+                "--format", format, "--format-sort-force",
                 "--format-sort", "res,quality,lang,fps,hdr:12,vcodec:h264,acodec:aac",
                 "-P", staging.path,
                 "-o", "%(title).140B [%(id).40B].%(ext)s",
-                "--print-to-file", "after_move:%(filepath)j", manifest.path,
-            ] + cookieArguments + ["--plugin-dirs", plugins.path, "--", url.absoluteString])
+                "--print-to-file", "after_move:%(.{filepath,url})j", manifest.path,
+            ] + cookieArguments + ["--plugin-dirs", plugins.path, "--", downloadURL(url).absoluteString])
+        }
+        do {
+            // Public posts work without opening the browser keychain.
+            if cookies == .systemDefault && isXLink(url) {
+                do { try fetch(.none) }
+                catch let error as DownloadFailure where
+                    ["login", "log in", "sign in", "authentication", "--cookies", "http error 401"]
+                        .contains(where: { error.message.lowercased().contains($0) }) {
+                    try fetch(cookies)
+                }
+            } else {
+                try fetch(cookies)
+            }
         } catch let error as DownloadFailure where error.message.contains("Fresh cookies") {
             throw DownloadFailure(message: cookies == .none
                 ? "抖音拒绝了请求。请在系统默认浏览器中打开并播放这条视频后重试。"
@@ -108,10 +147,10 @@ enum Downloader {
         }
 
         guard let manifestText = try? String(contentsOf: manifest, encoding: .utf8),
-              let path = try? JSONDecoder().decode(String.self, from: Data(manifestText.utf8)) else {
+              let record = try? JSONDecoder().decode(DownloadRecord.self, from: Data(manifestText.utf8)) else {
             throw DownloadFailure(message: "下载完成后没有找到视频文件。请确认链接指向一条具体作品。")
         }
-        let input = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        let input = URL(fileURLWithPath: record.filepath).resolvingSymlinksInPath()
         guard input.deletingLastPathComponent().path == staging.resolvingSymlinksInPath().path,
               try input.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw DownloadFailure(message: "下载结果的文件路径无效。")
@@ -125,14 +164,17 @@ enum Downloader {
         guard let video = media.streams.first(where: { $0.codec_type == "video" }) else {
             throw DownloadFailure(message: "这个链接只提供了音频，找不到视频画面。")
         }
-        if let resolution = quality.resolution, min(video.width ?? 0, video.height ?? 0) != resolution {
+        let audio = media.streams.first { $0.codec_type == "audio" }
+        let isGIF = record.isXAnimation && audio == nil
+        if !isGIF, let resolution = quality.resolution, min(video.width ?? 0, video.height ?? 0) != resolution {
             throw DownloadFailure(message: quality.unavailableMessage)
         }
-        let audio = media.streams.first { $0.codec_type == "audio" }
         let compatibleVideo = video.codec_name == "h264" && video.pix_fmt == "yuv420p"
         let compatibleAudio = audio == nil || audio?.codec_name == "aac"
         var result = input
-        if !compatibleVideo || !compatibleAudio || input.pathExtension.lowercased() != "mp4" {
+        if isGIF {
+            result = try makeGIF(input, ffmpeg: ffmpeg, longEdge: max(video.width ?? 0, video.height ?? 0))
+        } else if !compatibleVideo || !compatibleAudio || input.pathExtension.lowercased() != "mp4" {
             result = staging.appendingPathComponent("converted-\(UUID().uuidString).mp4")
             var arguments = ["-v", "error", "-nostdin", "-xerror", "-i", input.path,
                              "-map", "0:v:0", "-map", "0:a:0?"]
@@ -145,9 +187,10 @@ enum Downloader {
         }
 
         let name = input.deletingPathExtension().lastPathComponent
+        let ext = isGIF ? "gif" : "mp4"
         var suffix = 1
         while true {
-            let filename = suffix == 1 ? "\(name).mp4" : "\(name) (\(suffix)).mp4"
+            let filename = suffix == 1 ? "\(name).\(ext)" : "\(name) (\(suffix)).\(ext)"
             let destination = directory.appendingPathComponent(filename)
             do {
                 try files.moveItem(at: result, to: destination)
@@ -156,6 +199,37 @@ enum Downloader {
                 suffix += 1
             }
         }
+    }
+
+    static func makeGIF(_ input: URL, ffmpeg: URL, longEdge: Int) throws -> URL {
+        let limit = 5_000_000
+        let staging = input.deletingLastPathComponent()
+        let palette = staging.appendingPathComponent("palette.png")
+        let output = staging.appendingPathComponent("animation.gif")
+        let args = ["-v", "error", "-nostdin", "-xerror", "-y", "-i", input.path]
+        var edge = longEdge
+        for attempt in 0..<9 {
+            let colors = attempt == 0 ? 256 : 128
+            let filter = edge == longEdge ? "null"
+                : "scale=\(edge):\(edge):force_original_aspect_ratio=decrease:flags=lanczos"
+            // Separate passes avoid buffering every decoded frame while building the palette.
+            _ = try run(ffmpeg, args + ["-vf", "\(filter),palettegen=max_colors=\(colors)",
+                                         "-frames:v", "1", palette.path])
+            _ = try run(ffmpeg, args + ["-i", palette.path, "-filter_complex",
+                "[0:v:0]\(filter)[v];[v][1:v]paletteuse=dither=none:diff_mode=rectangle",
+                "-loop", "0", output.path])
+            guard let bytes = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes > 0 else {
+                throw DownloadFailure(message: "GIF 转换失败，未生成有效文件。")
+            }
+            if bytes < limit { return output }
+            // Keep every frame. Reduce the palette first, then estimate the next size by pixel area.
+            if attempt > 0 {
+                if edge <= 32 { break }
+                let ratio = min(0.9, max(0.5, sqrt(Double(limit) / Double(bytes)) * 0.96))
+                edge = max(32, Int(Double(edge) * ratio))
+            }
+        }
+        throw DownloadFailure(message: "无法将这条动图压缩到 5 MB 以内。")
     }
 
     static func supportedExtractors() throws -> [String] {

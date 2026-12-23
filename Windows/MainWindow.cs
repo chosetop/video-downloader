@@ -425,7 +425,7 @@ internal sealed class MainWindow : Form
 
     private void BuildLinks()
     {
-        var page = Page(links, "下载视频", "将在线视频保存为 MP4。");
+        var page = Page(links, "下载视频", "视频保存为 MP4，X 动图自动存为 5 MB 以内的 GIF。");
         var card = Stack(new Padding(18), card: true);
         AddRow(page, card, 18);
         var label = CreateLabel("视频链接", emphasized: true);
