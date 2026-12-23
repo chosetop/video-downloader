@@ -18,6 +18,11 @@ Deno 2.9.8
 随主程序自包含发布；运行时许可证和第三方声明在 microsoft.* 子目录中。
 源码：https://github.com/dotnet/runtime 和 https://github.com/dotnet/winforms
 
+Microsoft Windows App SDK 2.7.2
+窗口使用 AppWindowTitleBar。随附 Foundation、InteractiveExperiences 及其公共运行库，许可和声明见 Microsoft.WindowsAppSDK 目录。
+https://www.nuget.org/packages/Microsoft.WindowsAppSDK.Foundation/2.7.2
+Windows SDK for .NET 的许可见 https://aka.ms/WinSDKLicenseURL
+
 Microsoft WebView2 SDK 1.0.4402.50
 双主题界面使用系统安装的 WebView2 Runtime。本包附 SDK 加载器及 .NET 封装，声明见 Microsoft.Web.WebView2 目录。
 https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50

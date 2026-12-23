@@ -356,6 +356,7 @@ private struct VideoDownloaderApp: App {
         Window(Text(tr("视频下载器")), id: "downloader") {
             ThemedWindow()
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 920, height: 620)
         .windowResizability(.contentSize)
     }

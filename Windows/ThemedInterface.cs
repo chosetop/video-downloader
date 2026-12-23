@@ -40,6 +40,8 @@ internal sealed partial class MainWindow
             if (IsDisposed || classic) return;
             await browser.EnsureCoreWebView2Async(environment);
             if (IsDisposed || classic) return;
+            browser.ClientSizeChanged += (_, _) => FitInterface();
+            FitInterface();
             var page = browser.CoreWebView2;
             var settings = page.Settings;
             settings.AreDevToolsEnabled = false;
@@ -48,6 +50,11 @@ internal sealed partial class MainWindow
             settings.AreHostObjectsAllowed = false;
             settings.IsStatusBarEnabled = false;
             settings.IsZoomControlEnabled = false;
+            settings.IsPinchZoomEnabled = false;
+            settings.IsSwipeNavigationEnabled = false;
+            // Older WebView2 builds still have AppWindow's default drag strip.
+            try { settings.IsNonClientRegionSupportEnabled = true; }
+            catch (NotImplementedException) { }
             settings.IsBuiltInErrorPageEnabled = false;
             settings.IsPasswordAutosaveEnabled = false;
             settings.IsGeneralAutofillEnabled = false;
@@ -106,6 +113,7 @@ internal sealed partial class MainWindow
             surface = null;
         }
         transfer?.Resume();
+        UpdateWindowBounds();
         foreach (Control control in Controls) control.Visible = true;
         ActiveControl = source;
         AcceptButton = go;
@@ -165,6 +173,7 @@ internal sealed partial class MainWindow
                 case "ready" when !pageReady:
                     readyTimer.Stop();
                     pageReady = true;
+                    FitInterface();
                     SyncPreferences();
                     surface?.Focus();
                     break;

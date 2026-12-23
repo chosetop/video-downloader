@@ -8,10 +8,11 @@ import struct
 import sys
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 
 source = Path(__file__).resolve().parent
-version = "1.8.0"
+version = ET.parse(source / "VideoDownloader.csproj").findtext("PropertyGroup/Version")
 archive = source.parent / "build" / f"视频下载器 {version} Windows x64 便携版.zip"
 cache = Path(os.environ.get("VIDEO_DOWNLOADER_ASSET_CACHE", Path.home() / ".cache" / "VideoDownloader" / "windows-x64"))
 
@@ -60,12 +61,17 @@ def fetch(name, url, expected):
 def add_runtime_notices(root, artifacts):
     restore = json.loads(next(artifacts.rglob("project.assets.json")).read_text(encoding="utf-8-sig"))
     framework = next(iter(restore["project"]["frameworks"].values()))
-    sdk = next(name for name in restore["libraries"] if name.lower().startswith("microsoft.web.webview2/"))
-    folder = next(Path(f) / sdk.lower() for f in restore["packageFolders"] if (Path(f) / sdk.lower()).is_dir())
-    output = root / "licenses" / "Microsoft.Web.WebView2"
-    output.mkdir(parents=True)
-    for name in ("LICENSE.txt", "NOTICE.txt"):
-        shutil.copyfile(folder / name, output / name)
+    # Base contains the shared license and notices for the Windows App SDK components.
+    for package, directory, license_name in (
+        ("microsoft.web.webview2", "Microsoft.Web.WebView2", "LICENSE.txt"),
+        ("microsoft.windowsappsdk.base", "Microsoft.WindowsAppSDK", "license.txt"),
+    ):
+        sdk = next(name.lower() for name in restore["libraries"] if name.lower().startswith(package + "/"))
+        folder = next(Path(f) / sdk for f in restore["packageFolders"] if (Path(f) / sdk).is_dir())
+        output = root / "licenses" / directory
+        output.mkdir(parents=True)
+        shutil.copyfile(folder / license_name, output / "LICENSE.txt")
+        shutil.copyfile(folder / "NOTICE.txt", output / "NOTICE.txt")
     shutil.copyfile(source.parent / "Interface" / "Notices.txt", root / "licenses" / "Interface.txt")
     for dep in framework["downloadDependencies"]:
         name = dep["name"].lower()

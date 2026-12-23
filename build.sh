@@ -23,7 +23,7 @@ mkdir -p "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extract
 /usr/bin/install -m 644 download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py \
   "$app/Contents/Resources/download-plugins/douyin/yt_dlp_plugins/extractor/douyin.py"
 /usr/bin/install -m 644 Resources/PiCode-dark.png Resources/PiCode-light.png Resources/PiCode.icns Resources/English.json "$app/Contents/Resources/"
-python3 Interface/build.py "$app/Contents/Resources/PiCode.html"
+python3 Interface/build.py "$app/Contents/Resources/PiCode.html" --macos
 /usr/bin/install -m 644 Resources/platforms.tsv "$app/Contents/Resources/platforms.tsv"
 rm -f "$app/Contents/Resources/credits.json" "$app/Contents/Resources/PingCodeAI.png" "$app/Contents/Resources/PingCodeAI-Light.png"
 mkdir -p "$app/Contents/Resources/"{en,zh-Hans}.lproj
@@ -59,8 +59,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIconFile</key><string>PiCode.icns</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.8.0</string>
-    <key>CFBundleVersion</key><string>16</string>
+    <key>CFBundleShortVersionString</key><string>1.8.1</string>
+    <key>CFBundleVersion</key><string>17</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSDownloadsFolderUsageDescription</key><string>将视频保存到「下载」文件夹。</string>
     <key>NSHighResolutionCapable</key><true/>

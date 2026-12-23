@@ -54,7 +54,7 @@ internal sealed partial class MainWindow : Form
     private enum DownloadStatus { Notice, Success, Error }
     private DownloadStatus statusStyle;
     private readonly Panel body = new() { Dock = DockStyle.Fill };
-    private readonly Panel links = new() { Dock = DockStyle.Fill, AutoScroll = true },
+    private readonly Panel links = new() { Dock = DockStyle.Fill },
         wechat = new() { Dock = DockStyle.Fill, AutoScroll = true };
     private readonly TextBox source = new() { PlaceholderText = "粘贴作品链接或分享文字", BorderStyle = BorderStyle.FixedSingle,
         AccessibleName = "视频链接" };
@@ -115,10 +115,12 @@ internal sealed partial class MainWindow : Form
 
     public MainWindow()
     {
+        SuspendLayout();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Microsoft YaHei UI", 10);
+        AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(920, 620); MinimumSize = new Size(750, 535);
+        ClientSize = new Size(920, 620);
         StartPosition = FormStartPosition.CenterScreen;
         prefs = new Preferences(DefaultDownloads());
         if (File.Exists(SettingsPath)) {
@@ -154,6 +156,7 @@ internal sealed partial class MainWindow : Form
             if (busy) { e.Cancel = true; MessageBox.Show(this, T("文件还在下载或转换，请在完成后关闭窗口。")); }
         };
         FormClosed += (_, _) => { hints.Dispose(); loginMenu.Dispose(); serviceTimer.Dispose(); mark.Image?.Dispose(); };
+        ResumeLayout(true);
     }
 
     [DllImport("shell32.dll")]
@@ -197,28 +200,6 @@ internal sealed partial class MainWindow : Form
         mark.Image = new Bitmap(logo);
         previous?.Dispose();
         UpdateTitleBar();
-    }
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        UpdateTitleBar();
-    }
-
-    private void UpdateTitleBar()
-    {
-        if (!IsHandleCreated) return;
-        const int useImmersiveDarkMode = 20;
-        int dark = theme.Dark ? 1 : 0;
-        DwmSetWindowAttribute(Handle, useImmersiveDarkMode, ref dark, sizeof(int));
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
-        const int captionColor = 35, textColor = 36;
-        int background = ColorTranslator.ToWin32(theme.Surface), text = ColorTranslator.ToWin32(theme.Ink);
-        DwmSetWindowAttribute(Handle, captionColor, ref background, sizeof(int));
-        DwmSetWindowAttribute(Handle, textColor, ref text, sizeof(int));
     }
 
     protected override void WndProc(ref Message m)
@@ -375,10 +356,11 @@ internal sealed partial class MainWindow : Form
         return row;
     }
 
-    private static void WrapToPage(Panel host, Label label, int inset)
+    private static void WrapToPage(Panel host, Label label, int inset, int maxLines = 0)
     {
+        label.AutoEllipsis = maxLines > 0;
         void UpdateWidth() => label.MaximumSize = new Size(
-            Math.Max(140, host.ClientSize.Width - inset - SystemInformation.VerticalScrollBarWidth), 0);
+            Math.Max(140, host.ClientSize.Width - host.LogicalToDeviceUnits(inset)), label.Font.Height * maxLines);
         host.SizeChanged += (_, _) => UpdateWidth();
         UpdateWidth();
     }
@@ -490,7 +472,7 @@ internal sealed partial class MainWindow : Form
         reveal.Margin = new Padding(8, 0, 0, 0);
         AddColumn(result, linkStatus, stretch: true);
         AddColumn(result, reveal);
-        WrapToPage(links, linkStatus, 218);
+        WrapToPage(links, linkStatus, 218, maxLines: 3);
         AddRow(page, result, 12);
         reveal.Click += (_, _) => RevealFile();
         if (linkStatus.Text.Length != 0) ShowDownloadStatus(linkStatus.Text, DownloadStatus.Error);
@@ -604,6 +586,7 @@ internal sealed partial class MainWindow : Form
     private void ShowDownloadStatus(string message, DownloadStatus status)
     {
         linkStatus.Text = message;
+        hints.SetToolTip(linkStatus, message);
         statusStyle = status;
         StyleResult();
         reveal.Visible = status == DownloadStatus.Success;
@@ -708,7 +691,7 @@ internal sealed partial class MainWindow : Form
         launch.Click += (_, _) => {
             try {
                 CheckFolder();
-                var exe = Path.Combine(AppContext.BaseDirectory, "tools", "wechat", "wx_video_download.exe");
+                var exe = Path.Combine(DownloadEngine.ToolsDirectory, "wechat", "wx_video_download.exe");
                 if (!File.Exists(exe)) throw new FileNotFoundException("随包微信组件缺失，请重新完整解压便携包。");
                 var work = Directory.CreateDirectory(Path.Combine(UserDir, "WeChat")).FullName;
                 var config = Path.Combine(work, "config.json");

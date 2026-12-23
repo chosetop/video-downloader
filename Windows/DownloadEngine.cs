@@ -12,10 +12,15 @@ internal enum DownloadQuality { Highest, P1080 = 1080, P720 = 720 }
 
 internal static class DownloadEngine
 {
+    // Windows App SDK extracts its own runtime into a temporary directory.
+    // Portable download tools remain beside the original executable.
+    internal static readonly string ToolsDirectory = Path.Combine(
+        Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory, "tools");
+
     public static string Tool(string name)
     {
         var file = OperatingSystem.IsWindows() ? name + ".exe" : name;
-        var folders = new[] { Path.Combine(AppContext.BaseDirectory, "tools"),
+        var folders = new[] { ToolsDirectory,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                          "Microsoft", "WinGet", "Links") };
         foreach (var folder in folders.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)))
@@ -99,7 +104,7 @@ internal static class DownloadEngine
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, CreateNoWindow = true
         };
-        start.Environment["PATH"] = Path.Combine(AppContext.BaseDirectory, "tools") + Path.PathSeparator + start.Environment["PATH"];
+        start.Environment["PATH"] = ToolsDirectory + Path.PathSeparator + start.Environment["PATH"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         using var child = Process.Start(start) ?? throw new IOException(T("无法启动 ") + Path.GetFileName(exe));
         async Task<string> Output()

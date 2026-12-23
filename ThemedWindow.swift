@@ -15,6 +15,7 @@ struct ThemedWindow: View {
                 LocalInterface(session: session)
                     .frame(minWidth: 726, idealWidth: 920, maxWidth: .infinity,
                            minHeight: 490, idealHeight: 620, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: .top)
                     .sheet(isPresented: $session.showSites) { PlatformsSheet() }
             }
         }
@@ -27,6 +28,26 @@ struct ThemedWindow: View {
     }
 }
 
+// The web view paints through the title bar, but AppKit still owns its drag region.
+private final class WindowWebView: WKWebView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.titlebarSeparatorStyle = .none
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window, event.locationInWindow.y >= window.contentLayoutRect.maxY else {
+            super.mouseDown(with: event)
+            return
+        }
+        if event.clickCount == 2 {
+            window.performZoom(nil)
+        } else {
+            window.performDrag(with: event)
+        }
+    }
+}
+
 private struct LocalInterface: NSViewRepresentable {
     @ObservedObject var session: ThemeSession
 
@@ -35,7 +56,7 @@ private struct LocalInterface: NSViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(session, name: "picode")
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = WindowWebView(frame: .zero, configuration: config)
         web.allowsBackForwardNavigationGestures = false
         web.allowsMagnification = false
         web.navigationDelegate = session

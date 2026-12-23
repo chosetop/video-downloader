@@ -1,0 +1,24 @@
+/* Keep the main view pinned, including during trackpad momentum. */
+html, body, #shell {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
+/* The wallpaper extends behind the native window controls. */
+.scene {
+    min-height: 0;
+    overflow: clip;
+    padding-block: 36px 20px;
+}
+
+/* In short windows only the illustration yields space, never the controls. */
+.machine {
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+}
+.machine > :not(.post-world, .gl-stack) { flex-shrink: 0 }
+.post-world, .gl-stack { min-height: 0 }
+.post .machine, .post-world { overflow: clip }

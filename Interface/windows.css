@@ -1,0 +1,33 @@
+/* Keep the standard caption row clear at every size. The wallpaper stays full bleed. */
+html { --caption-height: 32px; --caption-right: 180px }
+.scene { padding-block-start: calc(var(--caption-height) + 10px) }
+dialog {
+    inset-block-start: var(--caption-height);
+    max-height: min(85svh, 760px, calc(100svh - var(--caption-height) - 24px));
+}
+
+/* The WebView is a child HWND. Forward drags over empty space only, outside the
+   native control box. AppWindow owns the caption buttons and their hit tests. */
+#shell::before {
+    content: "";
+    position: fixed;
+    inset: 0 var(--caption-right) auto 0;
+    height: var(--caption-height);
+    z-index: 3;
+    -webkit-app-region: drag;
+    app-region: drag;
+}
+
+/* Keep the system glyphs legible over both sand and rock. */
+.glass.scene::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto auto;
+    width: max(290px, calc(var(--caption-right) * 1.65));
+    height: max(86px, calc(var(--caption-height) * 2.5));
+    pointer-events: none;
+    background: radial-gradient(ellipse at top right, #fff4dfb8, #fff4df80 42%, transparent 72%);
+}
+[data-scheme=dark] .glass.scene::after {
+    background: radial-gradient(ellipse at top right, #00132dc4, #00132d80 42%, transparent 72%);
+}
